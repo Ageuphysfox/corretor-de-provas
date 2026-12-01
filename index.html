@@ -1,0 +1,854 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Corretor de Provas</title>
+<meta name="description" content="Corrija provas de múltipla escolha com a câmera do celular. Sem cadastro: os dados ficam no seu aparelho.">
+<meta name="theme-color" content="#14202b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icone-192.png">
+<link rel="apple-touch-icon" href="icone-192.png">
+<style>
+/* coluna única para celular; abas no topo; cartão fotografado com marcações por cima */
+:root{
+  --bg:#f3f5f6; --panel:#ffffff; --ink:#14202b; --soft:#566673; --line:#d3dade;
+  --pen:#1d4ed8; --pen-ink:#ffffff; --ok:#147a45; --ok-bg:#e2f3ea; --no:#b3261e; --no-bg:#fbe7e5; --warn:#8a5300; --warn-bg:#fdf0d5;
+  --display:'Archivo',system-ui,sans-serif; --body:'Atkinson Hyperlegible',system-ui,sans-serif;
+}
+@media (prefers-color-scheme:dark){ :root:not([data-theme="light"]){
+  --bg:#0f161c; --panel:#18222b; --ink:#e8eef2; --soft:#9aabb7; --line:#2e3c47;
+  --pen:#7ea2ff; --pen-ink:#0b1220; --ok:#5fd39a; --ok-bg:#143426; --no:#ff9a92; --no-bg:#3d1d1b; --warn:#f2c14e; --warn-bg:#38290b; color-scheme:dark } }
+:root[data-theme="dark"]{
+  --bg:#0f161c; --panel:#18222b; --ink:#e8eef2; --soft:#9aabb7; --line:#2e3c47;
+  --pen:#7ea2ff; --pen-ink:#0b1220; --ok:#5fd39a; --ok-bg:#143426; --no:#ff9a92; --no-bg:#3d1d1b; --warn:#f2c14e; --warn-bg:#38290b; color-scheme:dark }
+body{background:var(--bg);color:var(--ink);font:16px/1.45 var(--body);margin:0}
+.wrap{max-width:560px;margin:0 auto;padding-block:12px 40px;padding-left:max(16px,env(safe-area-inset-left,0px));padding-right:max(16px,env(safe-area-inset-right,0px))}
+h1{font:800 1.35rem/1.2 var(--display);margin:0}
+h2{font:700 1.05rem var(--display);margin:0}
+.sub{color:var(--soft);font-size:.85rem;margin:2px 0 12px}
+nav{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:4px;position:sticky;top:env(safe-area-inset-top,0px);z-index:5}
+button,input{font:inherit;color:inherit}
+button{cursor:pointer;border:1px solid var(--line);background:var(--panel);border-radius:8px;padding:10px 12px;min-height:44px}
+button:disabled{opacity:.5;cursor:default}
+:focus-visible{outline:3px solid var(--pen);outline-offset:2px}
+nav button{border:0}
+nav button[aria-selected="true"]{background:var(--ink);color:var(--bg);font-weight:700}
+.primary{background:var(--pen);border-color:var(--pen);color:var(--pen-ink);font-weight:700}
+.big{font-size:1.15rem;padding:18px;width:100%}
+.stack{display:flex;flex-direction:column;gap:12px;margin-top:14px}
+.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
+.row>*{flex:1 1 140px;min-width:0}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:10px;padding:14px}
+.note{border-radius:8px;padding:10px 12px;background:var(--warn-bg);color:var(--warn)}
+.note.err{background:var(--no-bg);color:var(--no)}
+label{display:flex;flex-direction:column;gap:4px;font-size:.85rem;color:var(--soft)}
+input[type=text],input[type=number],textarea{background:var(--panel);color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:10px;font-size:16px;width:100%;box-sizing:border-box}
+canvas,img.crop{width:100%;height:auto;border:1px solid var(--line);border-radius:6px;background:#fff;display:block}
+.score{display:flex;align-items:baseline;gap:8px;flex-wrap:wrap}
+.score b{font:800 3rem/1 var(--display);font-variant-numeric:tabular-nums}
+.score span{color:var(--soft)}
+.q{display:grid;grid-template-columns:2.2em repeat(4,minmax(0,1fr)) 4.6em;gap:6px;align-items:center;padding:4px 6px;border-radius:8px}
+.q.ok{background:var(--ok-bg)} .q.no{background:var(--no-bg)} .q.chk{background:var(--warn-bg)}
+.q .n{font-weight:700;font-variant-numeric:tabular-nums}
+.q .st{font-size:.75rem;text-align:right;line-height:1.2}
+.opt{padding:0;border-radius:999px;font-weight:700;width:44px;height:44px;justify-self:center}
+.opt[aria-pressed="true"]{background:var(--ink);border-color:var(--ink);color:var(--bg)}
+.opt.key{box-shadow:0 0 0 3px var(--ok)}
+.gq{display:grid;grid-template-columns:2.2em repeat(4,minmax(0,1fr)) 4.4em;gap:6px;align-items:center;padding:4px 0;border-bottom:1px solid var(--line)}
+.gq input[type=number]{padding:8px 4px;text-align:center}
+.anul{grid-column:2/-1;flex-direction:row;align-items:center;gap:8px;font-size:.8rem}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;text-align:center}
+.stats b{display:block;font:800 1.5rem var(--display);font-variant-numeric:tabular-nums}
+.stats small{color:var(--soft)}
+.bar{display:grid;grid-template-columns:2.4em 1fr 3.4em;gap:8px;align-items:center;font-variant-numeric:tabular-nums;font-size:.9rem}
+.bar i{height:12px;border-radius:3px;background:var(--line);overflow:hidden;display:block}
+.bar i i{background:var(--pen);border-radius:0}
+.aluno{display:grid;grid-template-columns:1fr auto;gap:6px 10px;align-items:center;padding:10px 0;border-bottom:1px solid var(--line)}
+.aluno b{font:800 1.3rem var(--display);font-variant-numeric:tabular-nums;text-align:right}
+.aluno .who{min-width:0;overflow-wrap:anywhere}
+.aluno .acts{grid-column:1/-1;display:flex;gap:8px}
+.aluno .acts button{flex:1;min-height:36px;padding:6px}
+.danger{color:var(--no)}
+ul{margin:6px 0 0;padding-left:1.2em}
+.toast{position:fixed;left:16px;right:16px;bottom:calc(16px + env(safe-area-inset-bottom,0px));max-width:528px;margin:0 auto;background:var(--ink);color:var(--bg);padding:12px;border-radius:8px;text-align:center;z-index:9}
+
+:root{color-scheme:light}
+[hidden]{display:none!important}
+select{font:inherit;font-size:16px;padding:10px;border-radius:8px;border:1px solid var(--line);background:var(--panel);color:var(--ink);width:100%;min-height:44px}
+nav{grid-template-columns:repeat(4,1fr)}
+nav button{padding:10px 2px}
+.provas{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:8px;align-items:end;margin-bottom:10px}
+.campos{display:flex;flex-direction:column;gap:10px}
+.campos .row{align-items:end}
+a.btn{display:block;text-align:center;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:12px}
+a.btn.primary{color:var(--pen-ink)}
+ol{margin:6px 0 0;padding-left:1.2em}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Corretor de Provas</h1>
+  <p class="sub">Cartão-resposta de até 12 questões (A–D) lido pela câmera. Suas provas e notas ficam só neste aparelho.</p>
+  <div class="provas">
+    <label>Prova<select id="prova"></select></label>
+    <button id="novaProva">Nova prova</button>
+  </div>
+  <nav role="tablist">
+    <button role="tab" id="tab-corrigir" data-tab="corrigir" aria-selected="true">Corrigir</button>
+    <button role="tab" id="tab-gabarito" data-tab="gabarito" aria-selected="false">Gabarito</button>
+    <button role="tab" id="tab-notas" data-tab="notas" aria-selected="false">Notas</button>
+    <button role="tab" id="tab-cartao" data-tab="cartao" aria-selected="false">Cartão</button>
+  </nav>
+
+  <section id="v-corrigir" class="stack">
+    <div id="noKey" class="note">Preencha o <strong>gabarito</strong> desta prova antes de ver as notas.
+      <button id="goKey" style="margin-top:8px;width:100%">Preencher gabarito</button></div>
+    <input type="file" id="cam" accept="image/*" capture="environment" hidden>
+    <input type="file" id="gal" accept="image/*" hidden>
+    <div id="start" class="stack" style="margin-top:0">
+      <label>Turma<input type="text" id="turma" placeholder="ex.: 1º A" autocomplete="off"></label>
+      <button class="primary big" id="btnCam">Fotografar cartão</button>
+      <div class="row"><button id="btnGal">Escolher foto</button><button id="btnManual">Marcar à mão</button></div>
+      <div class="panel">
+        <h2>Para a foto sair boa</h2>
+        <ul>
+          <li>Um cartão por foto, com os <strong>4 quadrados pretos</strong> e a barra preta.</li>
+          <li>Chegue perto: o cartão deve ocupar quase toda a largura da foto.</li>
+          <li>Papel liso, boa luz e sem a sombra do celular em cima.</li>
+        </ul>
+      </div>
+    </div>
+    <div id="busy" class="panel" hidden>Lendo o cartão…</div>
+    <div id="fail" class="note err" hidden></div>
+    <div id="review" class="stack" hidden style="margin-top:0">
+      <div class="score"><b id="nota">0</b><span id="deQuanto"></span></div>
+      <div id="alerta" class="note" hidden></div>
+      <canvas id="cardView" hidden></canvas>
+      <img id="nameImg" class="crop" alt="Nome escrito pelo aluno" hidden>
+      <label>Nome do aluno (opcional)<input type="text" id="nome" autocomplete="off"></label>
+      <p class="sub" style="margin:0">Toque numa letra para corrigir a leitura. Contorno verde indica a resposta certa.</p>
+      <div id="grid"></div>
+      <label>Ajuste de pontos (ex.: 2 ou -1)<input type="number" id="ajuste" step="0.5" inputmode="decimal" placeholder="0"></label>
+      <button class="primary big" id="saveNext">Salvar e fotografar o próximo</button>
+      <div class="row"><button id="save">Salvar</button><button id="discard" class="danger">Descartar</button></div>
+    </div>
+  </section>
+
+  <section id="v-gabarito" class="stack" hidden>
+    <div class="panel campos">
+      <label>Nome da prova<input type="text" id="pNome" autocomplete="off"></label>
+      <label>Número de questões<select id="pNq"></select></label>
+      <div class="row">
+        <label>Mesmo valor para todas<input type="number" id="pTodas" step="0.5" min="0" inputmode="decimal" placeholder="pontos"></label>
+        <button id="pAplicar">Aplicar valor</button>
+      </div>
+    </div>
+    <div class="panel">
+      <h2>Gabarito e pontos</h2>
+      <p class="sub">Toque na letra certa de cada questão. A coluna da direita é o valor em pontos. Salva sozinho; mudar o gabarito recalcula as notas desta prova.</p>
+      <div id="keyGrid"></div>
+      <p id="keyTotal" style="margin-bottom:0"></p>
+    </div>
+    <button id="apagarProva" class="danger">Apagar esta prova e as notas dela</button>
+  </section>
+
+  <section id="v-notas" class="stack" hidden>
+    <label>Mostrar turma<select id="filtro"></select></label>
+    <div id="empty" class="panel">Nenhum cartão corrigido nesta prova. Cada cartão salvo aparece aqui com a nota.</div>
+    <div id="resumo" class="stack" style="margin-top:0" hidden>
+      <div class="panel stats">
+        <div><b id="sQtd">0</b><small>provas</small></div>
+        <div><b id="sMedia">0</b><small>média</small></div>
+        <div><b id="sFaixa">0</b><small>menor – maior</small></div>
+      </div>
+      <div class="panel"><h2>Acertos por questão</h2><div id="bars" style="margin-top:8px;display:flex;flex-direction:column;gap:6px"></div></div>
+      <div class="panel"><h2>Alunos</h2><div id="lista"></div></div>
+      <div class="row"><button id="csv" class="primary">Baixar planilha (CSV)</button><button id="copiar">Copiar notas</button></div>
+      <textarea id="copyBox" rows="6" hidden readonly></textarea>
+    </div>
+  </section>
+
+  <section id="v-cartao" class="stack" hidden>
+    <div class="panel campos">
+      <h2>Cartão-resposta para imprimir</h2>
+      <a class="btn primary" href="cartao-resposta.pdf" download>Baixar PDF (3 cartões por folha)</a>
+      <a class="btn" href="cartao-resposta.png" download>Baixar imagem para colar na prova</a>
+      <img src="cartao-resposta.png" alt="Modelo do cartão-resposta com 12 questões de A a D" class="crop">
+      <ul>
+        <li>No Word, insira a imagem e redimensione só pelo canto, sem esticar. Largura mínima: 12 cm.</li>
+        <li>Deixe margem branca em volta dos quadrados pretos.</li>
+        <li>Prova com menos de 12 questões usa o mesmo cartão: as linhas que sobram são ignoradas.</li>
+      </ul>
+    </div>
+    <div class="panel">
+      <h2>Como usar</h2>
+      <ol>
+        <li>Toque em <strong>Nova prova</strong>.</li>
+        <li>Na aba <strong>Gabarito</strong>, dê um nome, escolha o número de questões e marque as respostas.</li>
+        <li>Teste: pinte um cartão com o gabarito e fotografe. A nota deve ser a máxima.</li>
+        <li>Na aba <strong>Corrigir</strong>, fotografe os cartões dos alunos.</li>
+        <li>Para usar sem internet, abra uma vez conectado e escolha <strong>Adicionar à tela inicial</strong> no menu do navegador.</li>
+      </ol>
+    </div>
+    <div class="panel campos">
+      <h2>Cópia de segurança</h2>
+      <p class="sub" style="margin:0">Não há conta nem servidor: se os dados do navegador forem apagados, as notas se perdem. A cópia também leva suas provas para outro aparelho. Ela contém o gabarito e os nomes, então guarde com cuidado.</p>
+      <div class="row"><button id="bkSalvar">Baixar cópia</button><button id="bkAbrir">Restaurar cópia</button></div>
+      <input type="file" id="bkFile" accept=".json,application/json" hidden>
+    </div>
+  </section>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script>
+// Leitura do cartão-resposta a partir de uma foto.
+// Medidas em milímetros, com origem no centro do quadrado preto superior esquerdo.
+// São as mesmas do cartão impresso.
+const CARD = {
+  W: 150, H: 62, marker: 6, r: 2.3,
+  rowY: i => 24 + 6.4 * i,
+  colX: [[27, 37, 47, 57], [97, 107, 117, 127]],
+};
+const NQ = 12;
+const LETTERS = ['A', 'B', 'C', 'D'];
+const bubbleCenter = (q, o) => [CARD.colX[q < 6 ? 0 : 1][o], CARD.rowY(q % 6)];
+
+// Peso maior no vermelho: caneta azul fica escura.
+function toGray(rgba, n) {
+  const g = new Uint8Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) g[i] = (rgba[j] * 154 + rgba[j + 1] * 90 + rgba[j + 2] * 12) >> 8;
+  return g;
+}
+
+// Limiar adaptativo: escuro em relação à vizinhança (aguenta sombra na foto).
+function binarize(g, w, h, k) {
+  const W = w + 1, S = new Uint32Array(W * (h + 1));
+  for (let y = 0; y < h; y++) {
+    let row = 0;
+    for (let x = 0; x < w; x++) { row += g[y * w + x]; S[(y + 1) * W + x + 1] = S[y * W + x + 1] + row; }
+  }
+  const half = Math.round(Math.max(w, h) / 16), bin = new Uint8Array(w * h);
+  for (let y = 0; y < h; y++) {
+    const y0 = Math.max(0, y - half), y1 = Math.min(h, y + half + 1);
+    for (let x = 0; x < w; x++) {
+      const x0 = Math.max(0, x - half), x1 = Math.min(w, x + half + 1);
+      const sum = S[y1 * W + x1] - S[y0 * W + x1] - S[y1 * W + x0] + S[y0 * W + x0];
+      bin[y * w + x] = g[y * w + x] * (y1 - y0) * (x1 - x0) < sum * k ? 1 : 0;
+    }
+  }
+  return bin;
+}
+
+// Manchas escuras com formato de quadrado cheio (mesmo visto em perspectiva).
+function squareBlobs(bin, w, h) {
+  const seen = new Uint8Array(w * h), stack = new Int32Array(w * h), out = [];
+  const M = Math.max(w, h), minA = (M * 0.006) ** 2, maxA = (M * 0.15) ** 2;
+  const push = (i, s) => { if (bin[i] && !seen[i]) { seen[i] = 1; stack[s.top++] = i; } };
+  for (let p = 0; p < w * h; p++) {
+    if (!bin[p] || seen[p]) continue;
+    const s = { top: 0 };
+    push(p, s);
+    let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    while (s.top) {
+      const i = stack[--s.top], x = i % w, y = (i - x) / w;
+      n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+      if (x > 0) push(i - 1, s);
+      if (x < w - 1) push(i + 1, s);
+      if (y > 0) push(i - w, s);
+      if (y < h - 1) push(i + w, s);
+    }
+    if (n < minA || n > maxA) continue;
+    const cx = sx / n, cy = sy / n;
+    const vxx = sxx / n - cx * cx, vyy = syy / n - cy * cy, vxy = sxy / n - cx * cy;
+    const t = (vxx + vyy) / 2, d = Math.hypot((vxx - vyy) / 2, vxy);
+    const l1 = t + d, l2 = t - d;
+    if (l2 <= 0 || l2 / l1 < 0.35) continue;
+    const q = n / (12 * Math.sqrt(l1 * l2));
+    if (q < 0.82 || q > 1.18) continue;
+    out.push({ x: cx, y: cy, n });
+  }
+  return out.sort((a, b) => b.n - a.n).slice(0, 40);
+}
+
+function homography(src, dst) {
+  const A = [];
+  for (let i = 0; i < 4; i++) {
+    const [u, v] = src[i], [x, y] = dst[i];
+    A.push([u, v, 1, 0, 0, 0, -u * x, -v * x, x]);
+    A.push([0, 0, 0, u, v, 1, -u * y, -v * y, y]);
+  }
+  for (let c = 0; c < 8; c++) {
+    let p = c;
+    for (let r = c + 1; r < 8; r++) if (Math.abs(A[r][c]) > Math.abs(A[p][c])) p = r;
+    [A[c], A[p]] = [A[p], A[c]];
+    if (Math.abs(A[c][c]) < 1e-10) return null;
+    for (let r = 0; r < 8; r++) {
+      if (r === c) continue;
+      const f = A[r][c] / A[c][c];
+      for (let k = c; k < 9; k++) A[r][k] -= f * A[c][k];
+    }
+  }
+  return A.map((row, i) => row[8] / row[i]);
+}
+
+function project(H, u, v) {
+  const d = H[6] * u + H[7] * v + 1;
+  return [(H[0] * u + H[1] * v + H[2]) / d, (H[3] * u + H[4] * v + H[5]) / d];
+}
+
+function darkFraction(bin, w, h, H, u, v, du, dv) {
+  let dark = 0, total = 0;
+  for (let i = 0; i <= 6; i++) for (let j = 0; j <= 4; j++) {
+    const [x, y] = project(H, u - du + (2 * du * i) / 6, v - dv + (2 * dv * j) / 4);
+    const xi = Math.round(x), yi = Math.round(y);
+    total++;
+    if (xi >= 0 && yi >= 0 && xi < w && yi < h) dark += bin[yi * w + xi];
+  }
+  return dark / total;
+}
+
+const quadArea = p => Math.abs(p.reduce((s, a, i) => { const b = p[(i + 1) % 4]; return s + a[0] * b[1] - b[0] * a[1]; }, 0)) / 2;
+
+// Escolhe os 4 quadrados que formam o cartão e descobre qual canto é qual.
+function findCard(blobs, bin, w, h) {
+  const { W, H: CH } = CARD, m = CARD.marker / 2;
+  const corners = [[0, 0], [W, 0], [W, CH], [0, CH]];
+  const white = [[7, 0], [W - 7, 0], [7, CH], [W - 7, CH], [W - 18, 0], [18, CH], [W - 18, CH], [75, CH]];
+  let best = null;
+  const n = blobs.length;
+  for (let a = 0; a < n - 3; a++) for (let b = a + 1; b < n - 2; b++) {
+    if (blobs[a].n > blobs[b].n * 3) continue;
+    for (let c = b + 1; c < n - 1; c++) {
+      if (blobs[a].n > blobs[c].n * 3) continue;
+      for (let d = c + 1; d < n; d++) {
+        if (blobs[a].n > blobs[d].n * 3) break;
+        const four = [blobs[a], blobs[b], blobs[c], blobs[d]];
+        const cx = (four[0].x + four[1].x + four[2].x + four[3].x) / 4;
+        const cy = (four[0].y + four[1].y + four[2].y + four[3].y) / 4;
+        four.sort((p, q) => Math.atan2(p.y - cy, p.x - cx) - Math.atan2(q.y - cy, q.x - cx));
+        let convex = true;
+        for (let i = 0; i < 4; i++) {
+          const p = four[i], q = four[(i + 1) % 4], r = four[(i + 2) % 4];
+          if ((q.x - p.x) * (r.y - q.y) - (q.y - p.y) * (r.x - q.x) <= 0) convex = false;
+        }
+        if (!convex) continue;
+        for (let s = 0; s < 4; s++) {
+          const o = [0, 1, 2, 3].map(i => four[(i + s) % 4]);
+          const len = (i, j) => Math.hypot(o[i].x - o[j].x, o[i].y - o[j].y);
+          const top = len(0, 1), bottom = len(3, 2), left = len(0, 3), right = len(1, 2);
+          if (top / bottom < 0.6 || top / bottom > 1.67 || left / right < 0.6 || left / right > 1.67) continue;
+          const aspect = (top + bottom) / (left + right);
+          if (aspect < 1.45 || aspect > 4) continue;
+          const Hm = homography(corners, o.map(p => [p.x, p.y]));
+          if (!Hm) continue;
+          // o tamanho de cada quadrado tem de combinar com a escala do cartão ali
+          let misfit = 0, ok = true;
+          for (let i = 0; i < 4; i++) {
+            const [u, v] = corners[i];
+            const expected = quadArea([[u - m, v - m], [u + m, v - m], [u + m, v + m], [u - m, v + m]].map(p => project(Hm, p[0], p[1])));
+            const ratio = o[i].n / expected;
+            if (ratio < 0.5 || ratio > 1.8) { ok = false; break; }
+            misfit += Math.abs(Math.log(ratio));
+          }
+          if (!ok) continue;
+          const orient = darkFraction(bin, w, h, Hm, 18, 0, 4, 1.2);
+          if (orient < 0.75) continue;
+          let whiteSum = 0;
+          for (const [u, v] of white) whiteSum += darkFraction(bin, w, h, Hm, u, v, 1.5, 1);
+          const clean = whiteSum / white.length;
+          if (clean > 0.15) continue;
+          const score = orient - clean - 0.2 * misfit + 0.00002 * (top + left);
+          if (!best || score > best.score) best = { score, H: Hm };
+        }
+      }
+    }
+  }
+  return best;
+}
+
+function grayAt(g, w, h, x, y) {
+  if (x < 0 || y < 0 || x >= w - 1 || y >= h - 1) return 255;
+  const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, i = yi * w + xi;
+  return (g[i] * (1 - fx) + g[i + 1] * fx) * (1 - fy) + (g[i + w] * (1 - fx) + g[i + w + 1] * fx) * fy;
+}
+
+function disk(r0, r1, step) {
+  const pts = [];
+  for (let du = -r1; du <= r1 + 1e-9; du += step) for (let dv = -r1; dv <= r1 + 1e-9; dv += step) {
+    const d = Math.hypot(du, dv);
+    if (d >= r0 && d <= r1) pts.push([du, dv]);
+  }
+  return pts;
+}
+const CORE = disk(0, 1.7, 0.25), INNER = disk(0, 2.55, 0.45), AROUND = disk(2.75, 3.2, 0.4);
+
+// Fração pintada de cada uma das bolinhas de uma questão.
+function readBubbles(g, w, h, H) {
+  const result = [];
+  for (let q = 0; q < NQ; q++) {
+    const fills = [];
+    for (let o = 0; o < 4; o++) {
+      const [cu, cv] = bubbleCenter(q, o);
+      const ring = [];
+      for (const rad of [3.4, 3.8]) for (let k = 0; k < 24; k++) {
+        const [x, y] = project(H, cu + rad * Math.cos(k * Math.PI / 12), cv + rad * Math.sin(k * Math.PI / 12));
+        ring.push(grayAt(g, w, h, x, y));
+      }
+      ring.sort((a, b) => a - b);
+      const paper = Math.max(40, ring[Math.floor(ring.length * 0.7)]);
+      const darkness = (pts, u, v) => {
+        let s = 0;
+        for (const [du, dv] of pts) { const [x, y] = project(H, u + du, v + dv); s += Math.max(0, 1 - grayAt(g, w, h, x, y) / paper); }
+        return s / pts.length;
+      };
+      // ajusta o centro (papel um pouco curvo desloca a bolinha)
+      let bu = cu, bv = cv, bs = -Infinity;
+      for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+        const du = i * 0.3, dv = j * 0.3;
+        const s = darkness(INNER, cu + du, cv + dv) - darkness(AROUND, cu + du, cv + dv) - 0.012 * Math.hypot(du, dv);
+        if (s > bs) { bs = s; bu = cu + du; bv = cv + dv; }
+      }
+      let dark = 0;
+      for (const [du, dv] of CORE) { const [x, y] = project(H, bu + du, bv + dv); if (grayAt(g, w, h, x, y) < paper * 0.68) dark++; }
+      fills.push(dark / CORE.length);
+    }
+    result.push(fills);
+  }
+  return result;
+}
+
+// '' = em branco, '*' = duas marcas; check = o professor deve conferir.
+function decide(f) {
+  const order = [0, 1, 2, 3].sort((a, b) => f[b] - f[a]);
+  const m1 = f[order[0]], m2 = f[order[1]];
+  if (m1 >= 0.45) {
+    if (m2 >= 0.45 && m2 >= m1 * 0.6) return { mark: '*', check: true };
+    return { mark: LETTERS[order[0]], check: m2 >= 0.2 || m1 < 0.65 };
+  }
+  if (m1 >= 0.2) {
+    if (m2 >= 0.2 && m2 > m1 * 0.6) return { mark: '*', check: true };
+    return { mark: LETTERS[order[0]], check: true };
+  }
+  return { mark: '', check: m1 >= 0.1 };
+}
+
+function readCard(rgba, w, h) {
+  const g = toGray(rgba, w * h);
+  for (const k of [0.72, 0.82, 0.62]) {
+    const bin = binarize(g, w, h, k);
+    const found = findCard(squareBlobs(bin, w, h), bin, w, h);
+    if (found) {
+      const fills = readBubbles(g, w, h, found.H);
+      return { ok: true, H: found.H, fills, answers: fills.map(decide) };
+    }
+  }
+  return { ok: false };
+}
+
+// Recorte "endireitado" de uma região do cartão, com s pixels por milímetro.
+function warpRegion(rgba, w, h, H, u0, v0, u1, v1, s) {
+  const W = Math.round((u1 - u0) * s), Hh = Math.round((v1 - v0) * s), out = new Uint8ClampedArray(W * Hh * 4);
+  for (let j = 0; j < Hh; j++) for (let i = 0; i < W; i++) {
+    const [x, y] = project(H, u0 + (i + 0.5) / s, v0 + (j + 0.5) / s);
+    const k = (j * W + i) * 4;
+    if (x >= 0 && y >= 0 && x < w - 1 && y < h - 1) {
+      const xi = x | 0, yi = y | 0, fx = x - xi, fy = y - yi, p = (yi * w + xi) * 4;
+      for (let c = 0; c < 3; c++) {
+        out[k + c] = (rgba[p + c] * (1 - fx) + rgba[p + 4 + c] * fx) * (1 - fy) +
+          (rgba[p + w * 4 + c] * (1 - fx) + rgba[p + w * 4 + 4 + c] * fx) * fy;
+      }
+    } else out[k] = out[k + 1] = out[k + 2] = 255;
+    out[k + 3] = 255;
+  }
+  return { width: W, height: Hh, data: out };
+}
+
+const $ = id => document.getElementById(id);
+const LS = 'corretor-provas-v1';
+const fmt = n => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const newProva = (nome, base) => ({
+  id: newId('v'), nome, nq: base ? base.nq : NQ, key: Array(NQ).fill(''),
+  pts: base ? [...base.pts] : Array(NQ).fill(1), anul: Array(NQ).fill(false),
+});
+
+let provas = new Map(), notas = new Map();
+let gab = null; // prova aberta
+let current = null;
+
+/* ---------- armazenamento (só neste aparelho) ---------- */
+const list = (a, valid, empty) => Array.from({ length: NQ }, (_, i) => a && valid(a[i]) ? a[i] : empty);
+function normalizeProva(p) {
+  if (!p || typeof p.id !== 'string') return null;
+  return {
+    id: p.id, nome: String(p.nome || 'Prova'), nq: Math.min(NQ, Math.max(1, Math.round(+p.nq) || NQ)),
+    key: list(p.key, k => LETTERS.includes(k), ''), pts: list(p.pts, n => Number.isFinite(n) && n >= 0, 1),
+    anul: list(p.anul, v => typeof v === 'boolean', false),
+  };
+}
+function normalizeNota(r) {
+  if (!r || typeof r.prova !== 'string') return null;
+  return {
+    prova: r.prova, nome: String(r.nome || ''), turma: String(r.turma || ''),
+    resp: list(r.resp, m => m === '*' || LETTERS.includes(m), ''), check: list(r.check, v => typeof v === 'boolean', false),
+    ajuste: Number.isFinite(r.ajuste) ? r.ajuste : 0,
+    nameImg: typeof r.nameImg === 'string' && r.nameImg.startsWith('data:image/') ? r.nameImg : '',
+    quando: Number.isFinite(r.quando) ? r.quando : Date.now(),
+  };
+}
+const pack = () => ({ app: 'corretor-de-provas', atual: gab.id, provas: [...provas.values()], notas: [...notas] });
+function merge(d) {
+  let n = 0;
+  for (const p of d.provas || []) { const q = normalizeProva(p); if (q) { provas.set(q.id, q); n++; } }
+  for (const [id, r] of d.notas || []) { const q = normalizeNota(r); if (q && provas.has(q.prova)) notas.set(String(id), q); }
+  return n;
+}
+function save() {
+  try { localStorage.setItem(LS, JSON.stringify(pack())); return true; }
+  catch (e) { toast('Não consegui salvar neste aparelho. Baixe uma cópia de segurança.'); return false; }
+}
+function load() {
+  try {
+    const d = JSON.parse(localStorage.getItem(LS));
+    if (d) { merge(d); gab = provas.get(d.atual) || null; }
+  } catch (e) { /* sem armazenamento: começa vazio */ }
+  if (!gab) gab = [...provas.values()][0] || newProva('Minha prova');
+  provas.set(gab.id, gab);
+}
+
+/* ---------- notas ---------- */
+const nums = () => Array.from({ length: gab.nq }, (_, i) => i);
+const total = () => nums().reduce((s, i) => s + gab.pts[i], 0);
+const keyReady = () => nums().every(i => gab.key[i] || gab.anul[i]);
+const isRight = (resp, i) => gab.anul[i] || (!!gab.key[i] && resp[i] === gab.key[i]);
+function score(rec) {
+  const base = nums().reduce((s, i) => s + (isRight(rec.resp, i) ? gab.pts[i] : 0), 0);
+  return Math.min(total(), Math.max(0, base + (rec.ajuste || 0)));
+}
+const hits = rec => nums().filter(i => isRight(rec.resp, i)).length;
+
+/* ---------- interface geral ---------- */
+let toastTimer;
+function toast(msg) {
+  const t = $('toast'); t.textContent = msg; t.hidden = false;
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => t.hidden = true, 3500);
+}
+function showTab(name) {
+  for (const t of ['corrigir', 'gabarito', 'notas', 'cartao']) {
+    $('v-' + t).hidden = t !== name;
+    $('tab-' + t).setAttribute('aria-selected', t === name);
+  }
+  renderAll();
+}
+function el(tag, cls, text) {
+  const e = document.createElement(tag);
+  if (cls) e.className = cls;
+  if (text !== undefined) e.textContent = text;
+  return e;
+}
+// confirmação em dois toques
+function twice(button, label, action) {
+  if (button.dataset.sure) { delete button.dataset.sure; button.textContent = label; action(); return; }
+  button.dataset.sure = '1'; button.textContent = 'Toque de novo para confirmar';
+  setTimeout(() => { if (button.dataset.sure) { delete button.dataset.sure; button.textContent = label; } }, 3000);
+}
+function renderProvas() {
+  $('prova').replaceChildren(...[...provas.values()].map(p => new Option(p.nome, p.id)));
+  $('prova').value = gab.id;
+}
+function renderAll() { renderProvas(); $('noKey').hidden = keyReady(); renderKey(); renderReview(); renderNotas(); }
+
+/* ---------- gabarito ---------- */
+function keyChanged() { save(); $('noKey').hidden = keyReady(); }
+function renderKeyTotal() {
+  const faltam = nums().filter(i => !gab.key[i] && !gab.anul[i]).length;
+  $('keyTotal').textContent = 'Total: ' + fmt(total()) + ' pontos' + (faltam ? ' · faltam ' + faltam + ' questões' : ' · gabarito completo');
+}
+function renderKey() {
+  if (document.activeElement !== $('pNome')) $('pNome').value = gab.nome;
+  $('pNq').value = gab.nq;
+  const box = $('keyGrid');
+  box.replaceChildren();
+  for (const i of nums()) {
+    const row = el('div', 'gq');
+    row.append(el('span', 'n', String(i + 1)));
+    for (const L of LETTERS) {
+      const b = el('button', 'opt', L);
+      b.setAttribute('aria-pressed', gab.key[i] === L);
+      b.setAttribute('aria-label', 'Questão ' + (i + 1) + ' alternativa ' + L);
+      b.onclick = () => { gab.key[i] = gab.key[i] === L ? '' : L; keyChanged(); renderKey(); };
+      row.append(b);
+    }
+    const p = el('input');
+    p.type = 'number'; p.step = '0.5'; p.min = '0'; p.value = gab.pts[i]; p.id = 'pts' + i; p.inputMode = 'decimal';
+    p.setAttribute('aria-label', 'Pontos da questão ' + (i + 1));
+    p.oninput = () => { gab.pts[i] = Math.max(0, parseFloat(p.value.replace(',', '.')) || 0); keyChanged(); renderKeyTotal(); };
+    row.append(p);
+    const lab = el('label', 'anul'), c = el('input');
+    c.type = 'checkbox'; c.checked = gab.anul[i]; c.id = 'anul' + i;
+    c.onchange = () => { gab.anul[i] = c.checked; keyChanged(); renderKeyTotal(); };
+    lab.append(c, 'anulada (todos ganham os pontos)');
+    row.append(lab);
+    box.append(row);
+  }
+  renderKeyTotal();
+}
+
+/* ---------- foto ---------- */
+const wait = ms => new Promise(r => setTimeout(r, ms));
+async function loadImage(file) {
+  const url = URL.createObjectURL(file);
+  try { const img = new Image(); img.src = url; await img.decode(); return img; }
+  finally { URL.revokeObjectURL(url); }
+}
+function toCanvas(region) {
+  const c = document.createElement('canvas');
+  c.width = region.width; c.height = region.height;
+  c.getContext('2d').putImageData(new ImageData(region.data, region.width, region.height), 0, 0);
+  return c;
+}
+async function readFile(file) {
+  const img = await loadImage(file);
+  const c = document.createElement('canvas'), ctx = c.getContext('2d', { willReadFrequently: true });
+  for (const max of [1600, 2400, 1100]) {
+    const s = Math.min(1, max / Math.max(img.naturalWidth, img.naturalHeight));
+    c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
+    ctx.drawImage(img, 0, 0, c.width, c.height);
+    const data = ctx.getImageData(0, 0, c.width, c.height).data;
+    const r = readCard(data, c.width, c.height);
+    if (r.ok) {
+      const card = toCanvas(warpRegion(data, c.width, c.height, r.H, -5, -5, 155, 67, 6));
+      const name = toCanvas(warpRegion(data, c.width, c.height, r.H, 3, 4, 147, 14.2, 4));
+      return { ...r, card, nameImg: name.toDataURL('image/jpeg', 0.72) };
+    }
+    await wait(20);
+  }
+  return null;
+}
+async function handleFile(input) {
+  const file = input.files[0];
+  input.value = '';
+  if (!file) return;
+  current = null;
+  $('fail').hidden = true; $('review').hidden = true; $('start').hidden = true; $('busy').hidden = false;
+  await wait(60);
+  let r = null, why = 'Não encontrei os 4 quadrados pretos e a barra do cartão. Fotografe de novo, mais de frente, com o cartão inteiro e boa luz.';
+  try { r = await readFile(file); }
+  catch (e) { why = 'Não consegui abrir essa imagem. Use uma foto JPG ou PNG.'; }
+  $('busy').hidden = true;
+  if (!r) { $('fail').textContent = why; $('fail').hidden = false; $('start').hidden = false; return; }
+  openReview({ resp: r.answers.map(a => a.mark), check: r.answers.map(a => a.check), card: r.card, nameImg: r.nameImg });
+}
+
+/* ---------- conferência ---------- */
+function openReview(c) {
+  current = { id: null, prova: gab.id, nome: '', ajuste: 0, turma: $('turma').value.trim(), card: null, nameImg: '', check: Array(NQ).fill(false), ...c };
+  $('nome').value = current.nome; $('ajuste').value = current.ajuste || '';
+  $('start').hidden = true; $('fail').hidden = true; $('review').hidden = false;
+  renderReview();
+  window.scrollTo(0, 0);
+}
+function closeReview() { current = null; $('review').hidden = true; $('start').hidden = false; }
+function drawCard() {
+  const view = $('cardView');
+  view.hidden = !current.card;
+  if (!current.card) return;
+  view.width = current.card.width; view.height = current.card.height;
+  const x = view.getContext('2d');
+  x.drawImage(current.card, 0, 0);
+  const ring = (q, L, color, dash) => {
+    const [u, v] = bubbleCenter(q, LETTERS.indexOf(L));
+    x.beginPath(); x.arc((u + 5) * 6, (v + 5) * 6, 3.1 * 6, 0, 7);
+    x.strokeStyle = color; x.lineWidth = 6; x.setLineDash(dash ? [9, 6] : []); x.stroke();
+  };
+  for (const q of nums()) {
+    const m = current.resp[q], right = gab.key[q];
+    if (LETTERS.includes(m)) ring(q, m, !right ? '#1d4ed8' : m === right ? '#12934f' : '#d3281e');
+    if (right && m !== right) ring(q, right, '#12934f', true);
+  }
+}
+function renderReview() {
+  if (!current) return;
+  const ready = keyReady();
+  $('nota').textContent = ready ? fmt(score(current)) : '–';
+  $('deQuanto').textContent = ready ? 'de ' + fmt(total()) + ' pontos · ' + hits(current) + ' de ' + gab.nq + ' certas' : 'complete o gabarito para calcular';
+  const pend = nums().filter(i => current.check[i]).map(i => i + 1);
+  $('alerta').hidden = !pend.length;
+  $('alerta').textContent = 'Confira no cartão: questão ' + pend.join(', ') + '.';
+  $('nameImg').hidden = !current.nameImg;
+  if (current.nameImg) $('nameImg').src = current.nameImg;
+  const box = $('grid'); box.replaceChildren();
+  for (const i of nums()) {
+    const m = current.resp[i];
+    const state = current.check[i] ? 'chk' : !gab.key[i] && !gab.anul[i] ? '' : isRight(current.resp, i) ? 'ok' : 'no';
+    const row = el('div', 'q ' + state);
+    row.append(el('span', 'n', String(i + 1)));
+    for (const L of LETTERS) {
+      const b = el('button', 'opt' + (gab.key[i] === L ? ' key' : ''), L);
+      b.setAttribute('aria-pressed', m === L);
+      b.setAttribute('aria-label', 'Questão ' + (i + 1) + ', resposta ' + L);
+      b.onclick = () => { current.resp[i] = current.resp[i] === L ? '' : L; current.check[i] = false; renderReview(); };
+      row.append(b);
+    }
+    const txt = current.check[i] ? (m === '*' ? '2 marcas' : m ? 'conferir' : 'em branco?') :
+      gab.anul[i] ? 'anulada' : m === '*' ? '2 marcas' : !m ? 'em branco' : !gab.key[i] ? '' : isRight(current.resp, i) ? 'certa' : 'errada';
+    const st = el('span', 'st', txt);
+    if (current.check[i]) {
+      const keep = el('button', '', 'ok?');
+      keep.style.cssText = 'min-height:30px;padding:2px 6px;display:block;margin-left:auto';
+      keep.setAttribute('aria-label', 'Confirmar leitura da questão ' + (i + 1));
+      keep.onclick = () => { current.check[i] = false; renderReview(); };
+      st.append(keep);
+    }
+    row.append(st);
+    box.append(row);
+  }
+  drawCard();
+}
+function saveCurrent() {
+  if (!current) return;
+  const id = current.id || newId('p');
+  const rec = normalizeNota({ ...current, nome: $('nome').value.trim(), quando: current.quando || Date.now() });
+  notas.set(id, rec);
+  const ok = save();
+  const msg = keyReady() ? 'Salvo: ' + fmt(score(rec)) + ' pontos' : 'Salvo (falta o gabarito)';
+  closeReview(); renderNotas();
+  if (ok) toast(msg);
+}
+
+/* ---------- lista de notas ---------- */
+const daProva = () => [...notas].filter(([, r]) => r.prova === gab.id);
+function filtered() {
+  const f = $('filtro').value;
+  return daProva().filter(([, r]) => f === '*' || !f || r.turma === f.slice(1));
+}
+function renderNotas() {
+  const sel = $('filtro'), before = sel.value || '*';
+  const turmas = [...new Set(daProva().map(([, r]) => r.turma))].sort();
+  sel.replaceChildren(new Option('Todas', '*'), ...turmas.map(t => new Option(t || '(sem turma)', '=' + t)));
+  sel.value = [...sel.options].some(o => o.value === before) ? before : '*';
+  const rows = filtered().sort((a, b) => b[1].quando - a[1].quando);
+  $('empty').hidden = rows.length > 0; $('resumo').hidden = !rows.length;
+  if (!rows.length) return;
+  const ready = keyReady();
+  const ns = rows.map(([, r]) => score(r));
+  $('sQtd').textContent = rows.length;
+  $('sMedia').textContent = ready ? fmt(ns.reduce((a, b) => a + b, 0) / ns.length) : '–';
+  $('sFaixa').textContent = ready ? fmt(Math.min(...ns)) + ' – ' + fmt(Math.max(...ns)) : '–';
+  const bars = $('bars'); bars.replaceChildren();
+  for (const i of nums()) {
+    const p = ready ? Math.round(100 * rows.filter(([, r]) => isRight(r.resp, i)).length / rows.length) : 0;
+    const row = el('div', 'bar'), track = el('i'), fill = el('i');
+    fill.style.width = p + '%'; track.append(fill);
+    row.append(el('span', '', 'Q' + (i + 1)), track, el('span', '', ready ? p + '%' : '–'));
+    bars.append(row);
+  }
+  const lista = $('lista'); lista.replaceChildren();
+  rows.forEach(([id, r]) => {
+    const item = el('div', 'aluno'), who = el('div', 'who');
+    if (r.nome) who.append(el('strong', '', r.nome));
+    else if (r.nameImg) { const im = el('img', 'crop'); im.src = r.nameImg; im.alt = 'Nome no cartão'; who.append(im); }
+    else who.append(el('strong', '', '(sem nome)'));
+    const pend = nums().some(i => r.check[i]);
+    who.append(el('div', 'sub', (r.turma ? r.turma + ' · ' : '') + hits(r) + ' certas' + (pend ? ' · a conferir' : '')));
+    const acts = el('div', 'acts'), edit = el('button', '', 'Abrir'), del = el('button', 'danger', 'Apagar');
+    edit.onclick = () => { openReview({ ...r, id, resp: [...r.resp], check: [...r.check] }); showTab('corrigir'); };
+    del.onclick = () => twice(del, 'Apagar', () => { notas.delete(id); save(); renderNotas(); });
+    acts.append(edit, del);
+    item.append(who, el('b', '', ready ? fmt(score(r)) : '–'), acts);
+    lista.append(item);
+  });
+}
+
+/* ---------- exportação ---------- */
+function download(name, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = el('a'); a.href = url; a.download = name;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+const slug = s => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'prova';
+function table(sep) {
+  // numera quem não tem nome pela ordem de correção
+  const rows = filtered().map(([, r]) => r).sort((a, b) => a.quando - b.quando)
+    .map((r, i) => ({ ...r, rotulo: r.nome || 'Prova ' + (i + 1) }))
+    .sort((a, b) => a.rotulo.localeCompare(b.rotulo, 'pt-BR', { numeric: true }));
+  // aspas e apóstrofo: o nome não pode virar fórmula na planilha
+  const cell = v => { let s = String(v); if (/^[=+\-@]/.test(s)) s = "'" + s; return /[;"\n\t]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; };
+  const head = ['Nome', 'Turma', 'Nota', 'Acertos', ...nums().map(i => 'Q' + (i + 1))];
+  const body = rows.map(r => [r.rotulo, r.turma, keyReady() ? fmt(score(r)) : '', hits(r), ...nums().map(i => r.resp[i] === '*' ? '2 marcas' : r.resp[i])]);
+  return [head, ...body].map(l => l.map(cell).join(sep)).join('\r\n');
+}
+$('copiar').onclick = () => {
+  const text = table('\t');
+  const manual = () => { const box = $('copyBox'); box.hidden = false; box.value = text; box.focus(); box.select(); toast('Selecione o texto abaixo e copie.'); };
+  if (navigator.clipboard) navigator.clipboard.writeText(text).then(() => toast('Notas copiadas. Cole na planilha.'), manual);
+  else manual();
+};
+$('csv').onclick = () => download('notas-' + slug(gab.nome) + '.csv', '﻿' + table(';'), 'text/csv;charset=utf-8');
+$('bkSalvar').onclick = () => download('copia-corretor-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(pack()), 'application/json');
+$('bkAbrir').onclick = () => $('bkFile').click();
+$('bkFile').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (d.app !== 'corretor-de-provas') throw new Error('formato');
+    const n = merge(d);
+    gab = provas.get(d.atual) || provas.get(gab.id);
+    closeReview(); save(); renderAll();
+    toast('Cópia restaurada: ' + n + ' prova(s).');
+  } catch (err) { toast('Esse arquivo não é uma cópia do corretor.'); }
+};
+
+/* ---------- provas ---------- */
+$('prova').onchange = () => {
+  if (current) { $('prova').value = gab.id; toast('Salve ou descarte o cartão aberto antes de trocar de prova.'); return; }
+  gab = provas.get($('prova').value); save(); renderAll();
+};
+$('novaProva').onclick = () => {
+  if (current) { toast('Salve ou descarte o cartão aberto antes de criar outra prova.'); return; }
+  gab = newProva('Prova ' + (provas.size + 1), gab); provas.set(gab.id, gab); save(); showTab('gabarito');
+  $('pNome').focus(); $('pNome').select();
+};
+$('pNome').oninput = () => { gab.nome = $('pNome').value || 'Prova'; save(); renderProvas(); };
+for (let i = 1; i <= NQ; i++) $('pNq').add(new Option(i, i));
+$('pNq').onchange = () => { gab.nq = +$('pNq').value; keyChanged(); renderAll(); };
+$('pAplicar').onclick = () => {
+  const v = parseFloat($('pTodas').value.replace(',', '.'));
+  if (!(v >= 0)) { toast('Digite o valor em pontos.'); return; }
+  gab.pts.fill(v); keyChanged(); renderKey();
+};
+$('apagarProva').onclick = () => twice($('apagarProva'), 'Apagar esta prova e as notas dela', () => {
+  for (const [id] of daProva()) notas.delete(id);
+  provas.delete(gab.id);
+  gab = [...provas.values()][0] || newProva('Minha prova');
+  provas.set(gab.id, gab); closeReview(); save(); renderAll(); toast('Prova apagada.');
+});
+
+/* ---------- eventos ---------- */
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => showTab(b.dataset.tab));
+$('goKey').onclick = () => showTab('gabarito');
+$('btnCam').onclick = () => $('cam').click();
+$('btnGal').onclick = () => $('gal').click();
+$('cam').onchange = e => handleFile(e.target);
+$('gal').onchange = e => handleFile(e.target);
+$('btnManual').onclick = () => openReview({ resp: Array(NQ).fill('') });
+$('save').onclick = saveCurrent;
+$('saveNext').onclick = () => { $('cam').click(); saveCurrent(); };
+$('discard').onclick = () => twice($('discard'), 'Descartar', closeReview);
+$('ajuste').oninput = () => { if (current) { current.ajuste = parseFloat($('ajuste').value.replace(',', '.')) || 0; renderReview(); } };
+$('filtro').onchange = renderNotas;
+try { $('turma').value = localStorage.getItem(LS + '-turma') || ''; } catch (e) {}
+$('turma').onchange = () => { try { localStorage.setItem(LS + '-turma', $('turma').value); } catch (e) {} };
+
+load();
+renderAll();
+if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
+if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+
+</script>
+</body>
+</html>
