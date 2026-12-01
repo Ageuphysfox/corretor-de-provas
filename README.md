@@ -4,7 +4,7 @@ Corrija provas de múltipla escolha com a câmera do celular: https://ageuphysfo
 
 1. Na aba **Cartão**, escolha o número de questões (até 40, alternativas A a E) e baixe o PDF ou a imagem. Há um [cartão de 12 questões](cartao-resposta.pdf) pronto.
 2. No app, crie a prova e marque o gabarito.
-3. Toque em **Correção automática** e mostre um cartão de cada vez à câmera: ele lê e salva sozinho. Também dá para fotografar ou escolher uma foto.
+3. Toque em **Correção automática** e mostre um cartão à câmera: ele lê e mostra a nota; toque em **Confirmar e próximo** para salvar. Também dá para fotografar ou escolher uma foto.
 
 Não há cadastro nem servidor. Provas, notas e recortes de nome ficam no navegador do aparelho de quem usa, e a foto é lida no próprio celular. Baixe uma cópia de segurança (aba **Cartão**) para não perder os dados.
 
