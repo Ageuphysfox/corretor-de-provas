@@ -84,6 +84,19 @@ nav button{padding:10px 2px}
 a.btn{display:block;text-align:center;text-decoration:none;color:var(--ink);border:1px solid var(--line);border-radius:8px;padding:12px}
 a.btn.primary{color:var(--pen-ink)}
 ol{margin:6px 0 0;padding-left:1.2em}
+.live{position:fixed;inset:0;z-index:8;background:#000;color:#fff;display:flex;flex-direction:column;padding-top:env(safe-area-inset-top,0px)}
+.live button{background:#223039;color:#fff;border-color:#4a5b66}
+.live button[aria-pressed="true"]{background:#fff;color:#000}
+.live-top{display:flex;gap:8px;align-items:center;padding:8px 16px}
+.live-top span{flex:1;min-width:0;text-align:center;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.live-view{position:relative;flex:1;min-height:0}
+.live-view video,.live-view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border:0;border-radius:0;background:transparent}
+.live-bottom{padding:8px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#111b22;max-height:46%;overflow:auto}
+.live-bottom.ok{background:#0e3b26} .live-bottom.warn{background:#4a3606}
+.live-bottom p{margin:4px 0}
+.live .score span{color:#d5e0e7}
+#liveName{width:100%;border-radius:6px;background:#fff;display:block}
+.live .row>*{flex-basis:110px}
 </style>
 </head>
 <body>
@@ -108,12 +121,14 @@ ol{margin:6px 0 0;padding-left:1.2em}
     <input type="file" id="gal" accept="image/*" hidden>
     <div id="start" class="stack" style="margin-top:0">
       <label>Turma<input type="text" id="turma" placeholder="ex.: 1º A" autocomplete="off"></label>
-      <button class="primary big" id="btnCam">Fotografar cartão</button>
+      <button class="primary big" id="btnLive">Correção automática</button>
+      <p class="sub" style="margin:-6px 0 0">A câmera fica aberta: cada cartão é lido e salvo sozinho.</p>
+      <button id="btnCam">Fotografar um cartão</button>
       <div class="row"><button id="btnGal">Escolher foto</button><button id="btnManual">Marcar à mão</button></div>
       <div class="panel">
-        <h2>Para a foto sair boa</h2>
+        <h2>Para a leitura sair boa</h2>
         <ul>
-          <li>Um cartão por foto, com os <strong>4 quadrados pretos</strong> e a barra preta.</li>
+          <li>Um cartão por vez, com os <strong>4 quadrados pretos</strong> e a barra preta.</li>
           <li>Chegue perto: o cartão deve ocupar quase toda a largura da foto.</li>
           <li>Papel liso, boa luz e sem a sombra do celular em cima.</li>
         </ul>
@@ -189,7 +204,7 @@ ol{margin:6px 0 0;padding-left:1.2em}
         <li>Toque em <strong>Nova prova</strong>.</li>
         <li>Na aba <strong>Gabarito</strong>, dê um nome, escolha o número de questões e marque as respostas.</li>
         <li>Teste: pinte um cartão com o gabarito e fotografe. A nota deve ser a máxima.</li>
-        <li>Na aba <strong>Corrigir</strong>, fotografe os cartões dos alunos.</li>
+        <li>Na aba <strong>Corrigir</strong>, toque em <strong>Correção automática</strong> e mostre um cartão de cada vez à câmera.</li>
         <li>Para usar sem internet, abra uma vez conectado e escolha <strong>Adicionar à tela inicial</strong> no menu do navegador.</li>
       </ol>
     </div>
@@ -200,6 +215,24 @@ ol{margin:6px 0 0;padding-left:1.2em}
       <input type="file" id="bkFile" accept=".json,application/json" hidden>
     </div>
   </section>
+</div>
+<div id="live" class="live" hidden>
+  <div class="live-top">
+    <button id="liveClose">Concluir</button>
+    <span id="liveCount"></span>
+    <button id="liveTorch" aria-pressed="false" hidden>Lanterna</button>
+    <button id="liveCam" hidden>Trocar câmera</button>
+  </div>
+  <div class="live-view"><video id="liveVideo" playsinline muted autoplay></video><canvas id="liveOver"></canvas></div>
+  <div class="live-bottom" id="liveBottom">
+    <p id="liveStatus" role="status"></p>
+    <div id="liveResult" hidden>
+      <div class="score"><b id="liveNota"></b><span id="liveDe"></span></div>
+      <img id="liveName" alt="Nome escrito no cartão">
+      <p id="liveDoubt"></p>
+      <div class="row"><button id="liveReview">Revisar</button><button id="liveUndo">Desfazer</button><button id="liveAgain" hidden>Contar mesmo assim</button></div>
+    </div>
+  </div>
 </div>
 <div id="toast" class="toast" role="status" hidden></div>
 
@@ -446,9 +479,9 @@ function decide(f) {
 }
 
 // nq = questões da prova; um cartão de outro tamanho é recusado (ok: false, com rows)
-function readCard(rgba, w, h, nq = NQ) {
+function readCard(rgba, w, h, nq = NQ, limiares = [0.72, 0.82, 0.62]) {
   const g = toGray(rgba, w * h);
-  for (const k of [0.72, 0.82, 0.62]) {
+  for (const k of limiares) {
     const bin = binarize(g, w, h, k);
     const found = findCard(squareBlobs(bin, w, h), bin, w, h);
     if (found) {
@@ -762,6 +795,7 @@ function openReview(c) {
   current = { id: null, prova: gab.id, nome: '', ajuste: 0, turma: $('turma').value.trim(), card: null, nameImg: '', check: Array(MAXQ).fill(false), ...c };
   $('nome').value = current.nome; $('ajuste').value = current.ajuste || '';
   $('start').hidden = true; $('fail').hidden = true; $('review').hidden = false;
+  $('saveNext').textContent = current.fromLive ? 'Salvar e voltar à câmera' : 'Salvar e fotografar o próximo';
   renderReview();
   window.scrollTo(0, 0);
 }
@@ -968,7 +1002,10 @@ $('cam').onchange = e => handleFile(e.target);
 $('gal').onchange = e => handleFile(e.target);
 $('btnManual').onclick = () => openReview({ resp: Array(MAXQ).fill('') });
 $('save').onclick = saveCurrent;
-$('saveNext').onclick = () => { $('cam').click(); saveCurrent(); };
+$('saveNext').onclick = () => {
+  if (current && current.fromLive) { saveCurrent(); startLive(); }
+  else { $('cam').click(); saveCurrent(); }
+};
 $('discard').onclick = () => twice($('discard'), 'Descartar', closeReview);
 $('ajuste').oninput = () => { if (current) { current.ajuste = parseFloat($('ajuste').value.replace(',', '.')) || 0; renderReview(); } };
 $('filtro').onchange = renderNotas;
@@ -979,6 +1016,251 @@ load();
 renderAll();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+
+/* ---------- correção automática (câmera ao vivo) ---------- */
+// Lê os quadros da câmera; quando três leituras seguidas concordam, salva e espera o próximo cartão.
+const live = { on: false, stream: null, timer: 0, frame: 0, count: 0, seen: [], last: null, pending: null, history: null, lostAt: 0, released: true, audio: null, lock: null };
+const grab = document.createElement('canvas');
+const grabCtx = grab.getContext('2d', { willReadFrequently: true });
+
+// "Impressão digital" do nome escrito (área acima da linha), para reconhecer um cartão já corrigido.
+function nameSignature(canvas) {
+  const w = 496, h = 25, cols = 31, lines = 3;
+  const d = canvas.getContext('2d').getImageData(68, 0, w, h).data;
+  const g = new Float32Array(w * h);
+  for (let i = 0; i < w * h; i++) g[i] = d[4 * i] * 0.6 + d[4 * i + 1] * 0.35 + d[4 * i + 2] * 0.05;
+  const paper = Float32Array.from(g).sort()[Math.floor(g.length * 0.8)];
+  const cell = new Float32Array(cols * lines), per = (w / cols) * (h / lines);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (g[y * w + x] > paper * 0.75) continue;
+    // reparte cada ponto de tinta entre as células vizinhas, para tolerar pequenos deslocamentos
+    const cx = (x + 0.5) / w * cols - 0.5, cy = (y + 0.5) / h * lines - 0.5;
+    for (const i of [Math.floor(cx), Math.floor(cx) + 1]) for (const j of [Math.floor(cy), Math.floor(cy) + 1]) {
+      const ci = Math.min(cols - 1, Math.max(0, i)), cj = Math.min(lines - 1, Math.max(0, j));
+      cell[cj * cols + ci] += (1 - Math.abs(cx - i)) * (1 - Math.abs(cy - j)) / per;
+    }
+  }
+  return { cell, total: cell.reduce((a, b) => a + b, 0) };
+}
+function sameName(a, b) {
+  if (a.total < 0.25 && b.total < 0.25) return true; // os dois sem nome
+  let diff = 0;
+  for (let i = 0; i < a.cell.length; i++) diff += Math.abs(a.cell[i] - b.cell[i]);
+  return diff / Math.max(a.total, b.total) < 0.5;
+}
+const diffAnswers = (a, b) => nums().filter(i => a[i] !== b[i]).length;
+
+async function signatureFromData(url) {
+  const img = new Image(); img.src = url; await img.decode();
+  const c = document.createElement('canvas'); c.width = img.naturalWidth; c.height = img.naturalHeight;
+  c.getContext('2d').drawImage(img, 0, 0);
+  return nameSignature(c);
+}
+
+function beep(freq, at = 0) {
+  const a = live.audio;
+  if (!a) return;
+  const osc = a.createOscillator(), gain = a.createGain(), t = a.currentTime + at;
+  osc.frequency.value = freq; gain.gain.value = 0.2;
+  osc.connect(gain); gain.connect(a.destination); osc.start(t); osc.stop(t + 0.13);
+}
+function liveStatus(text) { if ($('liveStatus').textContent !== text) $('liveStatus').textContent = text; }
+
+function drawOverlay(r) {
+  const o = $('liveOver');
+  if (o.width !== grab.width || o.height !== grab.height) { o.width = grab.width; o.height = grab.height; }
+  const x = o.getContext('2d');
+  x.clearRect(0, 0, o.width, o.height);
+  if (!r.ok) return;
+  const P = (u, v) => project(r.H, u, v);
+  x.lineWidth = Math.max(3, o.width / 250); x.strokeStyle = '#2ee27e';
+  x.beginPath();
+  [[0, 0], [CARD.W, 0], [CARD.W, r.ch], [0, r.ch]].forEach(([u, v], i) => i ? x.lineTo(...P(u, v)) : x.moveTo(...P(u, v)));
+  x.closePath(); x.stroke();
+  for (const q of nums()) {
+    const m = r.answers[q].mark, right = gab.key[q];
+    const ring = (letter, color, dash) => {
+      const [u, v] = bubbleCenter(q, LETTERS.indexOf(letter), r.rows), c = P(u, v), edge = P(u + 3.1, v);
+      x.beginPath(); x.arc(c[0], c[1], Math.hypot(edge[0] - c[0], edge[1] - c[1]), 0, 2 * Math.PI);
+      x.strokeStyle = color; x.setLineDash(dash ? [5, 4] : []); x.stroke(); x.setLineDash([]);
+    };
+    if (LETTERS.includes(m)) ring(m, m === right || gab.anul[q] ? '#2ee27e' : '#ff4d42');
+    if (right && m !== right) ring(right, '#2ee27e', true);
+  }
+}
+
+function showResult(rec, title) {
+  const doubts = nums().filter(i => rec.check[i]).map(i => i + 1);
+  $('liveResult').hidden = false;
+  $('liveBottom').className = 'live-bottom ' + (title || doubts.length ? 'warn' : 'ok');
+  $('liveNota').textContent = fmt(score(rec));
+  $('liveDe').textContent = 'de ' + fmt(total()) + ' · ' + hits(rec) + ' de ' + gab.nq + ' certas';
+  $('liveName').src = rec.nameImg;
+  $('liveDoubt').textContent = title || (doubts.length ? 'Salvo. Conferir questão ' + doubts.join(', ') + '.' : 'Salvo.');
+  $('liveReview').hidden = $('liveUndo').hidden = !!title;
+  $('liveAgain').hidden = !title;
+}
+
+function accept(card) {
+  const id = newId('p');
+  const rec = normalizeNota({ prova: gab.id, turma: $('turma').value.trim(), resp: card.resp, check: card.check, nameImg: card.nameImg, quando: Date.now() });
+  notas.set(id, rec);
+  const saved = save();
+  live.seen.push({ id, resp: rec.resp, sig: card.sig });
+  live.last = { id, resp: rec.resp, sig: card.sig, card: card.card, rows: card.rows };
+  live.released = false; live.pending = null; live.count++;
+  $('liveCount').textContent = live.count + (live.count > 1 ? ' corrigidas' : ' corrigida');
+  showResult(rec);
+  if (!saved) $('liveDoubt').textContent = 'Não consegui salvar neste aparelho. Baixe uma cópia de segurança.';
+  liveStatus('Passe para o próximo cartão.');
+  const doubt = nums().some(i => rec.check[i]);
+  beep(doubt ? 440 : 1100);
+  if (doubt) beep(440, 0.2);
+  if (navigator.vibrate) navigator.vibrate(doubt ? [80, 80, 80] : 120);
+}
+
+function processFrame(video) {
+  const s = Math.min(1, 1280 / Math.max(video.videoWidth, video.videoHeight));
+  const w = Math.round(video.videoWidth * s), h = Math.round(video.videoHeight * s);
+  if (grab.width !== w || grab.height !== h) { grab.width = w; grab.height = h; }
+  grabCtx.drawImage(video, 0, 0, w, h);
+  const data = grabCtx.getImageData(0, 0, w, h).data;
+  // um limiar por quadro (alternando), para a leitura ficar rápida
+  const r = readCard(data, w, h, gab.nq, [[0.72, 0.72, 0.82, 0.72, 0.62][live.frame++ % 5]]);
+  drawOverlay(r);
+  if (!r.ok) {
+    if (r.rows) liveStatus('Este cartão não é do tamanho desta prova (' + gab.nq + ' questões).');
+    else if (!live.lostAt) live.lostAt = Date.now();
+    else if (Date.now() - live.lostAt > 600) {
+      live.released = true; live.history = null;
+      liveStatus('Aponte para o cartão: os 4 quadrados pretos devem aparecer.');
+    }
+    return;
+  }
+  live.lostAt = 0;
+  const resp = Array.from({ length: MAXQ }, (_, i) => r.answers[i] ? r.answers[i].mark : '');
+  const key = nums().map(i => resp[i] || '-').join('');
+  if (!live.history || live.history.key !== key) live.history = { key, n: 1 }; else live.history.n++;
+  if (live.history.n < 3) {
+    if (live.released || diffAnswers(resp, live.last.resp) > 2) liveStatus('Lendo… segure firme.');
+    return;
+  }
+  const name = toCanvas(warpRegion(data, w, h, r.H, 3, 4, 147, 14.2, 4)), sig = nameSignature(name);
+  // o mesmo cartão que acabou de ser salvo e ainda não saiu da frente
+  if (!live.released && live.last && diffAnswers(resp, live.last.resp) <= 2 && sameName(sig, live.last.sig)) {
+    liveStatus('Corrigido. Passe para o próximo cartão.');
+    return;
+  }
+  const repeated = live.seen.find(c => diffAnswers(resp, c.resp) === 0 && sameName(sig, c.sig));
+  const card = () => ({
+    resp, sig, rows: r.rows, check: Array.from({ length: MAXQ }, (_, i) => !!(r.answers[i] && r.answers[i].check)),
+    nameImg: name.toDataURL('image/jpeg', 0.72), card: toCanvas(warpRegion(data, w, h, r.H, -5, -5, 155, r.ch + 5, 6)),
+  });
+  if (!repeated) { accept(card()); return; }
+  if (!live.pending || live.pending.of !== repeated.id) {
+    live.pending = { of: repeated.id, ...card() };
+    showResult(notas.get(repeated.id), 'Este cartão já foi corrigido.');
+    beep(300);
+  }
+  liveStatus('Já corrigido. Passe para o próximo cartão.');
+}
+
+function liveTick() {
+  if (!live.on) return;
+  const video = $('liveVideo');
+  try { if (video.readyState >= 2 && video.videoWidth && !document.hidden) processFrame(video); }
+  catch (e) { liveStatus('Erro na leitura: ' + e.message); }
+  live.timer = setTimeout(liveTick, 50);
+}
+
+const stopStream = () => { if (live.stream) live.stream.getTracks().forEach(t => t.stop()); live.stream = null; };
+async function openCamera(deviceId) {
+  stopStream();
+  const size = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  const ask = video => navigator.mediaDevices.getUserMedia({ video: { ...video, ...size }, audio: false });
+  let stream;
+  try {
+    // câmera escolhida antes; senão, a traseira
+    stream = await (deviceId ? ask({ deviceId: { exact: deviceId } }).catch(() => ask({ facingMode: { ideal: 'environment' } }))
+      : ask({ facingMode: { ideal: 'environment' } }));
+  } catch (e) {
+    liveStatus(e.name === 'NotAllowedError'
+      ? 'A câmera foi bloqueada. Libere a câmera para este site nas permissões do navegador e toque em Concluir.'
+      : 'Não consegui abrir a câmera. Abra o site no Chrome ou no Safari.');
+    return;
+  }
+  if (!live.on) { stream.getTracks().forEach(t => t.stop()); return; }
+  stopStream(); live.stream = stream;
+  const video = $('liveVideo');
+  video.srcObject = stream;
+  await video.play().catch(() => {});
+  const track = stream.getVideoTracks()[0], caps = track.getCapabilities ? track.getCapabilities() : {};
+  $('liveTorch').hidden = !caps.torch; $('liveTorch').setAttribute('aria-pressed', 'false');
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  $('liveCam').hidden = cams.length < 2;
+  liveStatus('Aponte para o cartão: os 4 quadrados pretos devem aparecer.');
+}
+const savedCamera = () => { try { return localStorage.getItem(LS + '-camera') || ''; } catch (e) { return ''; } };
+
+async function startLive() {
+  if (current) { toast('Salve ou descarte o cartão aberto antes.'); return; }
+  if (!keyReady()) { showTab('gabarito'); toast('Preencha o gabarito antes da correção automática.'); return; }
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { toast('Este navegador não libera a câmera ao vivo. Abra no Chrome ou no Safari.'); return; }
+  try { live.audio = live.audio || new AudioContext(); live.audio.resume(); } catch (e) { /* sem som */ }
+  Object.assign(live, { on: true, count: 0, seen: [], last: null, pending: null, history: null, lostAt: 0, released: true });
+  $('live').hidden = false; $('liveResult').hidden = true; $('liveBottom').className = 'live-bottom';
+  $('liveCount').textContent = gab.nome;
+  liveStatus('Abrindo a câmera…');
+  document.body.style.overflow = 'hidden';
+  if (navigator.wakeLock) navigator.wakeLock.request('screen').then(l => live.lock = l).catch(() => {});
+  // cartões já salvos nesta prova também contam como corrigidos
+  for (const [id, r] of daProva()) {
+    if (r.nameImg) try { live.seen.push({ id, resp: r.resp, sig: await signatureFromData(r.nameImg) }); } catch (e) { /* imagem ilegível */ }
+  }
+  await openCamera(savedCamera());
+  clearTimeout(live.timer); liveTick();
+}
+function stopLive() {
+  live.on = false; clearTimeout(live.timer); stopStream();
+  if (live.lock) { live.lock.release().catch(() => {}); live.lock = null; }
+  $('live').hidden = true; document.body.style.overflow = '';
+}
+
+$('btnLive').onclick = startLive;
+$('liveClose').onclick = () => { stopLive(); showTab(live.count ? 'notas' : 'corrigir'); };
+$('liveUndo').onclick = () => {
+  if (!live.last) return;
+  notas.delete(live.last.id); save();
+  live.seen = live.seen.filter(c => c.id !== live.last.id);
+  live.count = Math.max(0, live.count - 1);
+  $('liveCount').textContent = live.count + (live.count === 1 ? ' corrigida' : ' corrigidas');
+  $('liveResult').hidden = true; $('liveBottom').className = 'live-bottom';
+  toast('Desfeito. Tire o cartão da frente para ler de novo.');
+};
+$('liveReview').onclick = () => {
+  const last = live.last, rec = last && notas.get(last.id);
+  if (!rec) return;
+  stopLive(); showTab('corrigir');
+  openReview({ ...rec, id: last.id, resp: [...rec.resp], check: [...rec.check], card: last.card, rows: last.rows, fromLive: true });
+};
+$('liveAgain').onclick = () => { if (live.pending) accept(live.pending); };
+$('liveTorch').onclick = () => {
+  const on = $('liveTorch').getAttribute('aria-pressed') !== 'true';
+  live.stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: on }] })
+    .then(() => $('liveTorch').setAttribute('aria-pressed', String(on))).catch(() => toast('A lanterna não respondeu.'));
+};
+$('liveCam').onclick = async () => {
+  const cams = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+  const now = live.stream ? live.stream.getVideoTracks()[0].getSettings().deviceId : '';
+  const next = cams[(cams.findIndex(c => c.deviceId === now) + 1) % cams.length];
+  if (!next) return;
+  try { localStorage.setItem(LS + '-camera', next.deviceId); } catch (e) { /* não lembra a escolha */ }
+  openCamera(next.deviceId);
+};
+document.addEventListener('visibilitychange', () => {
+  if (!live.on) return;
+  if (document.hidden) stopStream(); else openCamera(savedCamera());
+});
 
 </script>
 </body>
