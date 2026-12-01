@@ -658,9 +658,10 @@ function el(tag, cls, text) {
 }
 // confirmação em dois toques
 function twice(button, label, action) {
+  clearTimeout(button.timer); // o prazo de um uso anterior não pode cancelar este
   if (button.dataset.sure) { delete button.dataset.sure; button.textContent = label; action(); return; }
   button.dataset.sure = '1'; button.textContent = 'Toque de novo para confirmar';
-  setTimeout(() => { if (button.dataset.sure) { delete button.dataset.sure; button.textContent = label; } }, 3000);
+  button.timer = setTimeout(() => { delete button.dataset.sure; button.textContent = label; }, 3000);
 }
 function renderProvas() {
   $('prova').replaceChildren(...[...provas.values()].map(p => new Option(p.nome, p.id)));
