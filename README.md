@@ -2,7 +2,7 @@
 
 Corrija provas de múltipla escolha com a câmera do celular: https://ageuphysfox.github.io/corretor-de-provas/
 
-1. Imprima o [cartão-resposta](cartao-resposta.pdf) (até 12 questões, A a D) ou cole a [imagem](cartao-resposta.png) na sua prova.
+1. Na aba **Cartão**, escolha o número de questões (até 40, alternativas A a E) e baixe o PDF ou a imagem. Há um [cartão de 12 questões](cartao-resposta.pdf) pronto.
 2. No app, crie a prova e marque o gabarito.
 3. Fotografe um cartão por vez, confira e salve.
 
