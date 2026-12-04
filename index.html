@@ -216,8 +216,8 @@ ol{margin:6px 0 0;padding-left:1.2em}
     </div>
     <div class="panel campos" id="apkPanel">
       <h2>App para Android</h2>
-      <p class="sub" style="margin:0">O mesmo corretor como app, sem passar pela Play Store. Ele se atualiza sozinho junto com este site e usa os mesmos dados do Chrome deste celular. Precisa do Android 7 ou mais novo e do Chrome.</p>
-      <a class="btn primary" href="corretor.apk" download>Baixar app Android (1 MB)</a>
+      <p class="sub" style="margin:0">O corretor completo dentro de um app, sem passar pela Play Store: funciona sem internet e avisa quando houver versão nova. Precisa do Android 7 ou mais novo. Os dados do app ficam separados dos deste navegador: para levar suas provas, baixe a Cópia de segurança aqui e restaure no app.</p>
+      <a class="btn primary" href="corretor.apk" download>Baixar app Android</a>
       <ol>
         <li>Abra o arquivo baixado (na notificação ou na pasta Downloads).</li>
         <li>Se o celular avisar, toque em <strong>Configurações</strong> e permita <strong>instalar apps desta fonte</strong>; depois volte e toque em <strong>Instalar</strong>.</li>
@@ -932,7 +932,14 @@ function renderNotas() {
 
 /* ---------- exportação ---------- */
 function download(name, text, type) {
-  const url = URL.createObjectURL(new Blob([text], { type }));
+  const blob = new Blob([text], { type });
+  if (window.CorretorApp) { // app Android: o Android pergunta onde salvar
+    const fr = new FileReader();
+    fr.onload = () => CorretorApp.salvar(name, type.split(';')[0], String(fr.result).split(',')[1]);
+    fr.readAsDataURL(blob);
+    return;
+  }
+  const url = URL.createObjectURL(blob);
   const a = el('a'); a.href = url; a.download = name;
   document.body.append(a); a.click(); a.remove();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
@@ -1045,10 +1052,23 @@ $('turma').onchange = () => { try { localStorage.setItem(LS + '-turma', $('turma
 load();
 renderAll();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
-if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+if (!window.CorretorApp && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
 
-// O painel do app Android some dentro do próprio app (ou do site instalado) e no iPhone/iPad.
-if (matchMedia('(display-mode: standalone)').matches || /iPhone|iPad|iPod/.test(navigator.userAgent)) $('apkPanel').hidden = true;
+/* ---------- app Android ---------- */
+const SITE = 'https://ageuphysfox.github.io/corretor-de-provas/';
+if (window.CorretorApp) {
+  // dentro do app: em vez do botão de baixar, mostra a versão e avisa se há uma nova no site
+  const v = +CorretorApp.versao();
+  $('apkPanel').querySelector('p').textContent = 'Você está usando o app (versão ' + v + '). Os dados dele ficam separados dos do navegador: para trazer provas do site, use a Cópia de segurança.';
+  $('apkPanel').querySelectorAll('a,ol').forEach(e => e.hidden = true);
+  fetch(SITE + 'versao.json', { cache: 'no-store' }).then(r => r.json()).then(j => {
+    if (!(j.versao > v)) return;
+    const b = el('button', 'primary', 'Nova versão do app: baixar');
+    b.onclick = () => CorretorApp.abrir(SITE + 'corretor.apk');
+    $('apkPanel').append(b);
+    toast('Há uma nova versão do app. Veja na aba Cartão.');
+  }).catch(() => { /* sem internet */ });
+} else if (matchMedia('(display-mode: standalone)').matches || /iPhone|iPad|iPod/.test(navigator.userAgent)) $('apkPanel').hidden = true;
 
 /* ---------- correção automática (câmera ao vivo) ---------- */
 // Lê os quadros da câmera; quando três leituras seguidas concordam, congela a imagem, mostra a nota
