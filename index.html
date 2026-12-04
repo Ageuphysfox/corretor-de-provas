@@ -211,7 +211,17 @@ ol{margin:6px 0 0;padding-left:1.2em}
         <li>Na aba <strong>Gabarito</strong>, dê um nome, escolha o número de questões e marque as respostas.</li>
         <li>Teste: pinte um cartão com o gabarito e fotografe. A nota deve ser a máxima.</li>
         <li>Na aba <strong>Corrigir</strong>, toque em <strong>Correção automática</strong> e mostre um cartão. Depois do bipe, confira a nota, toque em <strong>Confirmar e próximo</strong> e troque o cartão.</li>
-        <li>Para usar sem internet, abra uma vez conectado e escolha <strong>Adicionar à tela inicial</strong> no menu do navegador.</li>
+        <li>Para usar sem internet, abra uma vez conectado e escolha <strong>Adicionar à tela inicial</strong> no menu do navegador (ou instale o app Android abaixo).</li>
+      </ol>
+    </div>
+    <div class="panel campos" id="apkPanel">
+      <h2>App para Android</h2>
+      <p class="sub" style="margin:0">O mesmo corretor como app, sem passar pela Play Store. Ele se atualiza sozinho junto com este site e usa os mesmos dados do Chrome deste celular. Precisa do Android 7 ou mais novo e do Chrome.</p>
+      <a class="btn primary" href="corretor.apk" download>Baixar app Android (1 MB)</a>
+      <ol>
+        <li>Abra o arquivo baixado (na notificação ou na pasta Downloads).</li>
+        <li>Se o celular avisar, toque em <strong>Configurações</strong> e permita <strong>instalar apps desta fonte</strong>; depois volte e toque em <strong>Instalar</strong>.</li>
+        <li>Se aparecer um aviso do Play Protect, toque em <strong>Mais detalhes</strong> e <strong>Instalar mesmo assim</strong>: o app não está na loja, por isso o aviso.</li>
       </ol>
     </div>
     <div class="panel campos">
@@ -1036,6 +1046,9 @@ load();
 renderAll();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
+
+// O painel do app Android some dentro do próprio app (ou do site instalado) e no iPhone/iPad.
+if (matchMedia('(display-mode: standalone)').matches || /iPhone|iPad|iPod/.test(navigator.userAgent)) $('apkPanel').hidden = true;
 
 /* ---------- correção automática (câmera ao vivo) ---------- */
 // Lê os quadros da câmera; quando três leituras seguidas concordam, congela a imagem, mostra a nota
