@@ -93,6 +93,8 @@ ol{margin:6px 0 0;padding-left:1.2em}
 .live-top span{flex:1;min-width:0;text-align:center;font-weight:700;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
 .live-view{position:relative;flex:1;min-height:0}
 .live-view video,.live-view canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain;border:0;border-radius:0;background:transparent}
+.live-view.zoom video{visibility:hidden}
+.live-view.zoom canvas{inset:8px;width:calc(100% - 16px);height:calc(100% - 16px)}
 .live-bottom{padding:8px 16px calc(12px + env(safe-area-inset-bottom,0px));background:#111b22;max-height:46%;overflow:auto}
 .live-bottom.ok{background:#0e3b26} .live-bottom.warn{background:#4a3606}
 .live-bottom p{margin:4px 0}
@@ -1085,18 +1087,30 @@ function beep(freq, at = 0) {
 }
 function liveStatus(text) { if ($('liveStatus').textContent !== text) $('liveStatus').textContent = text; }
 
-function drawOverlay(r, frozen) {
-  const o = $('liveOver');
-  if (o.width !== grab.width || o.height !== grab.height) { o.width = grab.width; o.height = grab.height; }
+// recorte do cartão endireitado (em mm, com margem) usado na tela ampliada e na revisão
+const ZOOM = { m: 5, s: 6 };
+const cardCrop = (data, w, h, r) => toCanvas(warpRegion(data, w, h, r.H, -ZOOM.m, -ZOOM.m, CARD.W + ZOOM.m, r.ch + ZOOM.m, ZOOM.s));
+
+// zoom: canvas do cartão endireitado; aí a tela mostra só o cartão ampliado, parado
+function drawOverlay(r, zoom) {
+  const o = $('liveOver'), src = zoom || grab;
+  if (o.width !== src.width || o.height !== src.height) { o.width = src.width; o.height = src.height; }
+  o.parentNode.classList.toggle('zoom', !!zoom);
   const x = o.getContext('2d');
   x.clearRect(0, 0, o.width, o.height);
   if (!r.ok) return;
-  if (frozen) x.drawImage(grab, 0, 0); // mostra parado o quadro que foi corrigido
-  const P = (u, v) => project(r.H, u, v);
-  x.lineWidth = Math.max(3, o.width / 250); x.strokeStyle = '#2ee27e';
-  x.beginPath();
-  [[0, 0], [CARD.W, 0], [CARD.W, r.ch], [0, r.ch]].forEach(([u, v], i) => i ? x.lineTo(...P(u, v)) : x.moveTo(...P(u, v)));
-  x.closePath(); x.stroke();
+  let P;
+  x.lineWidth = Math.max(3, o.width / 250);
+  if (zoom) {
+    x.drawImage(zoom, 0, 0);
+    P = (u, v) => [(u + ZOOM.m) * ZOOM.s, (v + ZOOM.m) * ZOOM.s];
+  } else {
+    P = (u, v) => project(r.H, u, v);
+    x.strokeStyle = '#2ee27e';
+    x.beginPath();
+    [[0, 0], [CARD.W, 0], [CARD.W, r.ch], [0, r.ch]].forEach(([u, v], i) => i ? x.lineTo(...P(u, v)) : x.moveTo(...P(u, v)));
+    x.closePath(); x.stroke();
+  }
   for (const q of nums()) {
     const m = r.answers[q].mark, right = gab.key[q];
     const ring = (letter, color, dash) => {
@@ -1183,9 +1197,9 @@ function processFrame(video) {
   const repeated = still || live.seen.find(c => diffAnswers(resp, c.resp) === 0 && sameName(sig, c.sig));
   const card = () => ({
     resp, sig, rows: r.rows, check: Array.from({ length: MAXQ }, (_, i) => !!(r.answers[i] && r.answers[i].check)),
-    nameImg: name.toDataURL('image/jpeg', 0.72), card: toCanvas(warpRegion(data, w, h, r.H, -5, -5, 155, r.ch + 5, 6)),
+    nameImg: name.toDataURL('image/jpeg', 0.72), card: cardCrop(data, w, h, r),
   });
-  if (!repeated) { propose(card()); drawOverlay(r, true); return; }
+  if (!repeated) { const c = card(); propose(c); drawOverlay(r, c.card); return; }
   if (!live.pending || live.pending.of !== repeated.id) {
     live.pending = { of: repeated.id, ...card() };
     showResult(notas.get(repeated.id), still ? 'Este cartão acabou de ser salvo.' : 'Este cartão já foi corrigido.');
@@ -1194,7 +1208,11 @@ function processFrame(video) {
   liveStatus(still ? 'Ainda é o mesmo cartão. Mostre o próximo.' : 'Já corrigido. Mostre outro cartão.');
 }
 
-function clearOverlay() { const o = $('liveOver'); o.getContext('2d').clearRect(0, 0, o.width, o.height); }
+function clearOverlay() {
+  const o = $('liveOver');
+  o.getContext('2d').clearRect(0, 0, o.width, o.height);
+  o.parentNode.classList.remove('zoom');
+}
 function nextCard() {
   Object.assign(live, { paused: false, draft: null, history: null, pending: null, lostAt: 0, released: false });
   $('liveResult').hidden = true; $('liveBottom').className = 'live-bottom';
