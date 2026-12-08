@@ -106,7 +106,7 @@ ol{margin:6px 0 0;padding-left:1.2em}
 <body>
 <div class="wrap">
   <h1>Corretor de Provas</h1>
-  <p class="sub">Cartão-resposta de até 40 questões (A–E) lido pela câmera. Suas provas e notas ficam só neste aparelho.</p>
+  <p class="sub">Cartão-resposta de até 40 questões (A–E ou verdadeiro/falso) lido pela câmera. Suas provas e notas ficam só neste aparelho.</p>
   <div class="provas">
     <label>Prova<select id="prova"></select></label>
     <button id="novaProva">Nova prova</button>
@@ -495,8 +495,20 @@ function decide(f) {
   return { mark: '', check: m1 >= 0.1 };
 }
 
+// Verdadeiro ou falso: a linha só tem as duas primeiras bolinhas (V no lugar da A, F no da B).
+const VF = ['V', 'F'];
+function decideRow(f, vf) {
+  if (!vf) return decide(f);
+  const d = decide(f.slice(0, 2));
+  if (d.mark === 'A' || d.mark === 'B') d.mark = VF[LETTERS.indexOf(d.mark)];
+  return d;
+}
+// posição (0–4) da marca A–E, V ou F na linha
+const markIndex = m => VF.includes(m) ? VF.indexOf(m) : LETTERS.indexOf(m);
+
 // nq = questões da prova; um cartão de outro tamanho é recusado (ok: false, com rows)
-function readCard(rgba, w, h, nq = NQ, limiares = [0.72, 0.82, 0.62]) {
+// vf[i] = true quando a questão i é de verdadeiro ou falso
+function readCard(rgba, w, h, nq = NQ, limiares = [0.72, 0.82, 0.62], vf = []) {
   const g = toGray(rgba, w * h);
   for (const k of limiares) {
     const bin = binarize(g, w, h, k);
@@ -504,7 +516,7 @@ function readCard(rgba, w, h, nq = NQ, limiares = [0.72, 0.82, 0.62]) {
     if (found) {
       if (found.rows !== rowsFor(nq)) return { ok: false, rows: found.rows };
       const fills = readBubbles(g, w, h, found.H, found.rows);
-      return { ok: true, H: found.H, rows: found.rows, ch: cardHeight(found.rows), fills, answers: fills.map(decide) };
+      return { ok: true, H: found.H, rows: found.rows, ch: cardHeight(found.rows), fills, answers: fills.map((f, i) => decideRow(f, vf[i])) };
     }
   }
   return { ok: false };
@@ -529,11 +541,14 @@ function warpRegion(rgba, w, h, H, u0, v0, u1, v1, s) {
 }
 
 // Desenho do cartão-resposta em branco (prévia, imagem e PDF). Medidas em mm; usa a geometria de ../omr.js.
-function cardShapes(nq) {
+// vf[i] = true: questão de verdadeiro ou falso, só com duas bolinhas, com V e F em cinza claro dentro
+// (claro o bastante para a leitura não contar como marca).
+const VF_GRAY = 0.74;
+function cardShapes(nq, vf = []) {
   const rows = rowsFor(nq), ch = cardHeight(rows), m = CARD.marker, shapes = [];
   const box = (x, y, w, h) => shapes.push({ t: 'box', x, y, w, h });
   const line = (x1, y1, x2, y2, gray) => shapes.push({ t: 'line', x1, y1, x2, y2, gray });
-  const text = (x, y, s, size, bold, align) => shapes.push({ t: 'text', x, y, s, size, bold, align });
+  const text = (x, y, s, size, bold, align, gray = 0) => shapes.push({ t: 'text', x, y, s, size, bold, align, gray });
   for (const [u, v] of [[0, 0], [CARD.W, 0], [0, ch], [CARD.W, ch]]) box(u - m / 2, v - m / 2, m, m);
   box(12, -2, 18, 4); // barra de orientação
   CARD.codeU.forEach((u, i) => { if ((rows - 6) >> i & 1) box(u - 1.5, -1.5, 3, 3); }); // tamanho do cartão
@@ -547,7 +562,11 @@ function cardShapes(nq) {
   for (let q = 0; q < nq; q++) {
     const [first, v] = bubbleCenter(q, 0, rows);
     text(first - 5, v + 1.25, String(q + 1), 3.5, true, 'right');
-    for (let o = 0; o < LETTERS.length; o++) shapes.push({ t: 'ring', x: bubbleCenter(q, o, rows)[0], y: v, r: CARD.r });
+    for (let o = 0; o < (vf[q] ? 2 : LETTERS.length); o++) {
+      const u = bubbleCenter(q, o, rows)[0];
+      shapes.push({ t: 'ring', x: u, y: v, r: CARD.r });
+      if (vf[q]) text(u, v + 1.05, 'VF'[o], 2.9, true, 'center', VF_GRAY);
+    }
   }
   line(75, 17, 75, ch - 3, 0.6);
   return { shapes, ch };
@@ -556,8 +575,8 @@ function cardShapes(nq) {
 const cardsPerPage = nq => Math.max(1, Math.floor(277 / (cardHeight(rowsFor(nq)) + 28)));
 
 // Um cartão num canvas, com margem branca de 7 mm até o centro dos quadrados.
-function paintCard(canvas, nq, s) {
-  const { shapes, ch } = cardShapes(nq);
+function paintCard(canvas, nq, s, vf) {
+  const { shapes, ch } = cardShapes(nq, vf);
   canvas.width = Math.round((CARD.W + 14) * s); canvas.height = Math.round((ch + 14) * s);
   const x = canvas.getContext('2d'), P = v => (v + 7) * s;
   x.fillStyle = '#fff'; x.fillRect(0, 0, canvas.width, canvas.height);
@@ -566,6 +585,7 @@ function paintCard(canvas, nq, s) {
     if (p.t === 'box') x.fillRect(P(p.x), P(p.y), p.w * s, p.h * s);
     else if (p.t === 'text') {
       x.font = (p.bold ? 'bold ' : '') + p.size * s + 'px Helvetica, Arial, sans-serif';
+      if (p.gray) x.fillStyle = `rgb(${[1, 1, 1].map(() => Math.round(p.gray * 255))})`;
       x.textAlign = p.align; x.fillText(p.s, P(p.x), P(p.y));
     } else {
       x.beginPath();
@@ -577,15 +597,15 @@ function paintCard(canvas, nq, s) {
 }
 
 // Larguras (milésimos) da Helvetica Bold usadas para centralizar; o resto usa 556.
-const WIDTHS = { A: 722, B: 722, C: 722, D: 722, E: 667, M: 833, N: 722, O: 778, 'Ã': 722, P: 667, R: 722, S: 667, T: 611, '-': 333, ':': 333 };
+const WIDTHS = { V: 667, F: 611, A: 722, B: 722, C: 722, D: 722, E: 667, M: 833, N: 722, O: 778, 'Ã': 722, P: 667, R: 722, S: 667, T: 611, '-': 333, ':': 333 };
 
 // PDF vetorial: folha A4 com vários cartões (ou, com solo, só um cartão na página).
-function cardPdf(nq, solo) {
-  const { shapes, ch } = cardShapes(nq), K = 72 / 25.4;
+function cardPdf(nq, solo, vf) {
+  const { shapes, ch } = cardShapes(nq, vf), K = 72 / 25.4;
   const pageW = solo ? CARD.W + 14 : 210, pageH = solo ? ch + 14 : 297, per = solo ? 1 : cardsPerPage(nq);
   const out = [], n = v => +v.toFixed(3), X = u => n(u * K), Y = v => n((pageH - v) * K);
-  const txt = (u, v, s, size, bold) =>
-    out.push(`BT /${bold ? 'B' : 'R'} ${n(size * K)} Tf 0 g ${X(u)} ${Y(v)} Td (${s.replace(/[\\()]/g, '\\$&')}) Tj ET`);
+  const txt = (u, v, s, size, bold, gray = 0) =>
+    out.push(`BT /${bold ? 'B' : 'R'} ${n(size * K)} Tf ${gray} g ${X(u)} ${Y(v)} Td (${s.replace(/[\\()]/g, '\\$&')}) Tj ET`);
   for (let i = 0; i < per; i++) {
     const slot = pageH / per, ox = solo ? 7 : 30, oy = solo ? 7 : i * slot + (slot - (ch + 28)) / 2 + 13;
     if (!solo) {
@@ -603,7 +623,7 @@ function cardPdf(nq, solo) {
         ].map(c => `${X(cx + c[0])} ${Y(cy + c[1])} ${X(cx + c[2])} ${Y(cy + c[3])} ${X(cx + c[4])} ${Y(cy + c[5])} c`).join(' ') + ' S');
       } else {
         const w = [...p.s].reduce((a, c) => a + (WIDTHS[c] || 556), 0) * p.size / 1000;
-        txt(ox + p.x - (p.align === 'center' ? w / 2 : p.align === 'right' ? w : 0), oy + p.y, p.s, p.size, p.bold);
+        txt(ox + p.x - (p.align === 'center' ? w / 2 : p.align === 'right' ? w : 0), oy + p.y, p.s, p.size, p.bold, p.gray);
       }
     }
   }
@@ -625,10 +645,13 @@ const $ = id => document.getElementById(id);
 const LS = 'corretor-provas-v1';
 const MAXQ = 40;
 const fmt = n => n.toLocaleString('pt-BR', { maximumFractionDigits: 2 });
+const MARKS = [...LETTERS, ...VF]; // A–E e, nas questões de verdadeiro ou falso, V e F
+const optsFor = i => gab.vf[i] ? VF : LETTERS;
 const newId = p => p + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
 const newProva = (nome, base) => ({
   id: newId('v'), nome, nq: base ? base.nq : NQ, key: Array(MAXQ).fill(''),
   pts: base ? [...base.pts] : Array(MAXQ).fill(1), anul: Array(MAXQ).fill(false),
+  vf: base ? [...base.vf] : Array(MAXQ).fill(false),
 });
 
 let provas = new Map(), notas = new Map();
@@ -639,19 +662,21 @@ let current = null;
 const list = (a, valid, empty) => Array.from({ length: MAXQ }, (_, i) => a && valid(a[i]) ? a[i] : empty);
 function normalizeProva(p) {
   if (!p || typeof p.id !== 'string') return null;
+  const key = list(p.key, k => MARKS.includes(k), '');
+  const vf = list(p.vf, v => typeof v === 'boolean', false).map((v, i) => VF.includes(key[i]) || (v && !LETTERS.includes(key[i])));
   return {
     id: p.id, nome: String(p.nome || 'Prova'), nq: Math.min(MAXQ, Math.max(1, Math.round(+p.nq) || NQ)),
-    key: list(p.key, k => LETTERS.includes(k), ''), pts: list(p.pts, n => Number.isFinite(n) && n >= 0, 1),
-    anul: list(p.anul, v => typeof v === 'boolean', false),
+    key, pts: list(p.pts, n => Number.isFinite(n) && n >= 0, 1),
+    anul: list(p.anul, v => typeof v === 'boolean', false), vf,
   };
 }
 function normalizeNota(r) {
   if (!r || typeof r.prova !== 'string') return null;
   return {
     prova: r.prova, nome: String(r.nome || ''), turma: String(r.turma || ''),
-    resp: list(r.resp, m => m === '*' || LETTERS.includes(m), ''), check: list(r.check, v => typeof v === 'boolean', false),
+    resp: list(r.resp, m => m === '*' || MARKS.includes(m), ''), check: list(r.check, v => typeof v === 'boolean', false),
     ajuste: Number.isFinite(r.ajuste) ? r.ajuste : 0,
-    lido: Array.isArray(r.lido) ? list(r.lido, m => m === '*' || LETTERS.includes(m), '') : undefined, // leitura original da câmera
+    lido: Array.isArray(r.lido) ? list(r.lido, m => m === '*' || MARKS.includes(m), '') : undefined, // leitura original da câmera
     nameImg: typeof r.nameImg === 'string' && r.nameImg.startsWith('data:image/') ? r.nameImg : '',
     quando: Number.isFinite(r.quando) ? r.quando : Date.now(),
   };
@@ -735,13 +760,14 @@ function renderKey() {
   for (const i of nums()) {
     const row = el('div', 'gq');
     row.append(el('span', 'n', String(i + 1)));
-    for (const L of LETTERS) {
+    for (const L of optsFor(i)) {
       const b = el('button', 'opt', L);
       b.setAttribute('aria-pressed', gab.key[i] === L);
-      b.setAttribute('aria-label', 'Questão ' + (i + 1) + ' alternativa ' + L);
+      b.setAttribute('aria-label', 'Questão ' + (i + 1) + (gab.vf[i] ? ' resposta ' : ' alternativa ') + L);
       b.onclick = () => { gab.key[i] = gab.key[i] === L ? '' : L; keyChanged(); renderKey(); };
       row.append(b);
     }
+    if (gab.vf[i]) row.append(el('span'), el('span'), el('span')); // V e F ocupam o lugar de A e B
     const p = el('input');
     p.type = 'number'; p.step = '0.5'; p.min = '0'; p.value = gab.pts[i]; p.id = 'pts' + i; p.inputMode = 'decimal';
     p.setAttribute('aria-label', 'Pontos da questão ' + (i + 1));
@@ -750,8 +776,15 @@ function renderKey() {
     const lab = el('label', 'anul'), c = el('input');
     c.type = 'checkbox'; c.checked = gab.anul[i]; c.id = 'anul' + i;
     c.onchange = () => { gab.anul[i] = c.checked; keyChanged(); renderKeyTotal(); };
-    lab.append(c, 'anulada (todos ganham os pontos)');
-    row.append(lab);
+    lab.append(c, 'anulada');
+    const labVf = el('label', 'anul'), cv = el('input');
+    cv.type = 'checkbox'; cv.checked = gab.vf[i]; cv.id = 'vf' + i;
+    cv.onchange = () => { gab.vf[i] = cv.checked; gab.key[i] = ''; keyChanged(); renderKey(); };
+    labVf.append(cv, 'verdadeiro ou falso');
+    const extras = el('div', 'anul');
+    extras.style.cssText = 'display:flex;flex-wrap:wrap;gap:4px 18px';
+    extras.append(labVf, lab);
+    row.append(extras);
     box.append(row);
   }
   renderKeyTotal();
@@ -778,7 +811,7 @@ async function readFile(file) {
     c.width = Math.round(img.naturalWidth * s); c.height = Math.round(img.naturalHeight * s);
     ctx.drawImage(img, 0, 0, c.width, c.height);
     const data = ctx.getImageData(0, 0, c.width, c.height).data;
-    const r = readCard(data, c.width, c.height, gab.nq);
+    const r = readCard(data, c.width, c.height, gab.nq, undefined, gab.vf);
     if (!r.ok && r.rows) return { wrongRows: r.rows };
     if (r.ok) {
       const card = toCanvas(warpRegion(data, c.width, c.height, r.H, -5, -5, 155, r.ch + 5, 6));
@@ -827,13 +860,13 @@ function drawCard() {
   const x = view.getContext('2d');
   x.drawImage(current.card, 0, 0);
   const ring = (q, L, color, dash) => {
-    const [u, v] = bubbleCenter(q, LETTERS.indexOf(L), current.rows);
+    const [u, v] = bubbleCenter(q, markIndex(L), current.rows);
     x.beginPath(); x.arc((u + 5) * 6, (v + 5) * 6, 3.1 * 6, 0, 7);
     x.strokeStyle = color; x.lineWidth = 6; x.setLineDash(dash ? [9, 6] : []); x.stroke();
   };
   for (const q of nums()) {
     const m = current.resp[q], right = gab.key[q];
-    if (LETTERS.includes(m)) ring(q, m, !right ? '#1d4ed8' : m === right ? '#12934f' : '#d3281e');
+    if (MARKS.includes(m)) ring(q, m, !right ? '#1d4ed8' : m === right ? '#12934f' : '#d3281e');
     if (right && m !== right) ring(q, right, '#12934f', true);
   }
 }
@@ -853,13 +886,14 @@ function renderReview() {
     const state = current.check[i] ? 'chk' : !gab.key[i] && !gab.anul[i] ? '' : isRight(current.resp, i) ? 'ok' : 'no';
     const row = el('div', 'q ' + state);
     row.append(el('span', 'n', String(i + 1)));
-    for (const L of LETTERS) {
+    for (const L of optsFor(i)) {
       const b = el('button', 'opt' + (gab.key[i] === L ? ' key' : ''), L);
       b.setAttribute('aria-pressed', m === L);
       b.setAttribute('aria-label', 'Questão ' + (i + 1) + ', resposta ' + L);
       b.onclick = () => { current.resp[i] = current.resp[i] === L ? '' : L; current.check[i] = false; renderReview(); };
       row.append(b);
     }
+    if (gab.vf[i]) row.append(el('span'), el('span'), el('span'));
     const txt = current.check[i] ? (m === '*' ? '2 marcas' : m ? 'conferir' : 'em branco?') :
       gab.anul[i] ? 'anulada' : m === '*' ? '2 marcas' : !m ? 'em branco' : !gab.key[i] ? '' : isRight(current.resp, i) ? 'certa' : 'errada';
     const st = el('span', 'st', txt);
@@ -980,17 +1014,19 @@ $('bkFile').onchange = async e => {
 };
 
 /* ---------- cartão para imprimir ---------- */
+// o cartão com o número de questões da prova aberta leva as linhas de verdadeiro ou falso dela
+const cardVf = n => n === gab.nq ? gab.vf : [];
 function renderCartao() {
   const n = +$('cqN').value, por = cardsPerPage(n);
-  paintCard($('cartaoView'), n, 6);
+  paintCard($('cartaoView'), n, 6, cardVf(n));
   $('cqInfo').textContent = por + (por > 1 ? ' cartões' : ' cartão') + ' por folha A4. ' +
     (n > 12 ? 'No app, a prova precisa ter ' + n + ' questões.' : 'No app, a prova pode ter até 12 questões.');
 }
 $('cqN').onchange = renderCartao;
-$('cqPdf').onclick = () => download('cartao-resposta-' + $('cqN').value + '-questoes.pdf', cardPdf(+$('cqN').value), 'application/pdf');
+$('cqPdf').onclick = () => download('cartao-resposta-' + $('cqN').value + '-questoes.pdf', cardPdf(+$('cqN').value, false, cardVf(+$('cqN').value)), 'application/pdf');
 $('cqPng').onclick = () => {
   const n = +$('cqN').value, c = document.createElement('canvas');
-  paintCard(c, n, 300 / 25.4);
+  paintCard(c, n, 300 / 25.4, cardVf(n));
   c.toBlob(blob => download('cartao-resposta-' + n + '-questoes.png', blob, 'image/png'), 'image/png');
 };
 
@@ -1147,11 +1183,11 @@ function drawOverlay(r, zoom) {
   for (const q of nums()) {
     const m = r.answers[q].mark, right = gab.key[q];
     const ring = (letter, color, dash) => {
-      const [u, v] = bubbleCenter(q, LETTERS.indexOf(letter), r.rows), c = P(u, v), edge = P(u + 3.1, v);
+      const [u, v] = bubbleCenter(q, markIndex(letter), r.rows), c = P(u, v), edge = P(u + 3.1, v);
       x.beginPath(); x.arc(c[0], c[1], Math.hypot(edge[0] - c[0], edge[1] - c[1]), 0, 2 * Math.PI);
       x.strokeStyle = color; x.setLineDash(dash ? [5, 4] : []); x.stroke(); x.setLineDash([]);
     };
-    if (LETTERS.includes(m)) ring(m, m === right || gab.anul[q] ? '#2ee27e' : '#ff4d42');
+    if (MARKS.includes(m)) ring(m, m === right || gab.anul[q] ? '#2ee27e' : '#ff4d42');
     if (right && m !== right) ring(right, '#2ee27e', true);
   }
 }
@@ -1204,7 +1240,7 @@ function processFrame(video) {
   grabCtx.drawImage(video, 0, 0, w, h);
   const data = grabCtx.getImageData(0, 0, w, h).data;
   // um limiar por quadro (alternando), para a leitura ficar rápida
-  const r = readCard(data, w, h, gab.nq, [[0.72, 0.72, 0.82, 0.72, 0.62][live.frame++ % 5]]);
+  const r = readCard(data, w, h, gab.nq, [[0.72, 0.72, 0.82, 0.72, 0.62][live.frame++ % 5]], gab.vf);
   drawOverlay(r);
   if (!r.ok) {
     if (r.rows) liveStatus('Este cartão não é do tamanho desta prova (' + gab.nq + ' questões).');
