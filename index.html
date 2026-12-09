@@ -228,7 +228,7 @@ ol{margin:6px 0 0;padding-left:1.2em}
       <h2>Cópia de segurança</h2>
       <p class="sub" style="margin:0">Não há conta nem servidor: se os dados do navegador forem apagados, as notas se perdem. A cópia também leva suas provas para outro aparelho. Ela contém o gabarito e os nomes, então guarde com cuidado.</p>
       <div class="row"><button id="bkSalvar">Baixar cópia</button><button id="bkAbrir">Restaurar cópia</button></div>
-      <input type="file" id="bkFile" accept=".json,application/json" hidden>
+      <input type="file" id="bkFile" hidden>
     </div>
   </section>
 </div>
@@ -999,19 +999,26 @@ $('copiar').onclick = () => {
 $('csv').onclick = () => download('notas-' + slug(gab.nome) + '.csv', '﻿' + table(';'), 'text/csv;charset=utf-8');
 $('bkSalvar').onclick = () => download('copia-corretor-' + new Date().toISOString().slice(0, 10) + '.json', JSON.stringify(pack()), 'application/json');
 $('bkAbrir').onclick = () => $('bkFile').click();
-$('bkFile').onchange = async e => {
-  const file = e.target.files[0];
-  e.target.value = '';
-  if (!file) return;
+// recebe o texto de uma cópia (arquivo escolhido, link do Montar Provas ou arquivo aberto pelo app Android)
+function restaurarTexto(texto) {
   try {
-    const d = JSON.parse(await file.text());
-    if (d.app !== 'corretor-de-provas') throw new Error('formato');
+    const d = JSON.parse(texto);
+    if (!d || d.app !== 'corretor-de-provas') throw new Error('formato');
+    if (current) { toast('Salve ou descarte o cartão aberto antes de importar.'); return false; }
     const n = merge(d);
     gab = provas.get(d.atual) || provas.get(gab.id);
     closeReview(); save(); renderAll();
-    toast('Cópia restaurada: ' + n + ' prova(s).');
-  } catch (err) { toast('Esse arquivo não é uma cópia do corretor.'); }
+    toast(n === 1 ? 'Prova importada: ' + gab.nome : 'Importado: ' + n + ' prova(s).');
+    return true;
+  } catch (err) { toast('Esse arquivo não é uma cópia nem um gabarito do corretor.'); return false; }
+}
+$('bkFile').onchange = async e => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (file) restaurarTexto(await file.text());
 };
+const deBase64 = b64 => new TextDecoder().decode(Uint8Array.from(atob(b64.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+window.importarCopiaB64 = b64 => { try { restaurarTexto(deBase64(b64)); } catch (e) { toast('Não consegui ler o arquivo.'); } };
 
 /* ---------- cartão para imprimir ---------- */
 // o cartão com o número de questões da prova aberta leva as linhas de verdadeiro ou falso dela
@@ -1087,6 +1094,13 @@ $('turma').onchange = () => { try { localStorage.setItem(LS + '-turma', $('turma
 
 load();
 renderAll();
+// link do Montar Provas: ...corretor-de-provas/#gab=<gabarito>
+(function () {
+  const m = /^#gab=([A-Za-z0-9_-]+)$/.exec(location.hash);
+  if (!m) return;
+  history.replaceState(null, '', location.pathname + location.search);
+  setTimeout(() => window.importarCopiaB64(m[1]), 300);
+})();
 if (navigator.storage && navigator.storage.persist) navigator.storage.persist();
 if (!window.CorretorApp && 'serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js');
 
