@@ -1,6 +1,6 @@
 // Uso sem internet: tenta a rede (para receber atualizações) e cai para a cópia guardada.
 // O prefixo "corretor-" evita mexer no cache de outros apps do mesmo endereço.
-const CACHE = 'corretor-v12';
+const CACHE = 'corretor-v13';
 const FILES = ['./', 'manifest.webmanifest', 'cartao-resposta.pdf', 'cartao-resposta.png', 'icone-192.png', 'icone-512.png'];
 
 self.addEventListener('install', e => {

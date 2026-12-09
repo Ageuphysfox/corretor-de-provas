@@ -267,7 +267,22 @@ const NQ = 12;
 const LETTERS = ['A', 'B', 'C', 'D', 'E'];
 const rowsFor = nq => Math.max(6, Math.ceil(nq / 2)); // linhas por coluna (até 12 questões: 6)
 const cardHeight = rows => 62 + 6.4 * (rows - 6);
-const bubbleCenter = (q, o, rows = 6) => [CARD.colX[q < rows ? 0 : 1][o], CARD.rowY(q % rows)];
+// Onde cada linha da prova fica no cartão. Verdadeiro ou falso seguidas dividem a linha do cartão:
+// duas afirmativas por linha (V F nas bolinhas A–B e D–E), para gastar a metade do espaço.
+// pos[q] = [linha do cartão, 0 ou 1 (qual metade)]; np = linhas usadas no cartão.
+function layoutCard(nq, vf = []) {
+  const pos = []; let row = 0;
+  for (let i = 0; i < nq; row++) {
+    if (vf[i] && i + 1 < nq && vf[i + 1]) { pos[i] = [row, 0]; pos[i + 1] = [row, 1]; i += 2; }
+    else { pos[i] = [row, 0]; i++; }
+  }
+  return { pos, np: row };
+}
+// lay = layoutCard(...); sem ele, a questão q ocupa a linha q
+const bubbleCenter = (q, o, rows = 6, lay) => {
+  const [row, half] = lay ? lay.pos[q] : [q, 0];
+  return [CARD.colX[row < rows ? 0 : 1][o + 3 * half], CARD.rowY(row % rows)];
+};
 
 // Peso maior no vermelho: caneta azul fica escura.
 function toGray(rgba, n) {
@@ -514,9 +529,16 @@ function readCard(rgba, w, h, nq = NQ, limiares = [0.72, 0.82, 0.62], vf = []) {
     const bin = binarize(g, w, h, k);
     const found = findCard(squareBlobs(bin, w, h), bin, w, h);
     if (found) {
-      if (found.rows !== rowsFor(nq)) return { ok: false, rows: found.rows };
-      const fills = readBubbles(g, w, h, found.H, found.rows);
-      return { ok: true, H: found.H, rows: found.rows, ch: cardHeight(found.rows), fills, answers: fills.map((f, i) => decideRow(f, vf[i])) };
+      const lay = layoutCard(nq, vf);
+      if (found.rows !== rowsFor(lay.np)) return { ok: false, rows: found.rows };
+      const fisicas = readBubbles(g, w, h, found.H, found.rows);
+      // uma entrada por linha da prova; nas de V/F, as duas bolinhas da metade dela
+      const fills = Array.from({ length: Math.max(nq, fisicas.length) }, (_, i) => {
+        if (i >= nq) return [0, 0, 0, 0, 0];
+        const [row, half] = lay.pos[i];
+        return vf[i] ? [...fisicas[row].slice(3 * half, 3 * half + 2), 0, 0, 0] : fisicas[row];
+      });
+      return { ok: true, H: found.H, rows: found.rows, ch: cardHeight(found.rows), fills, answers: fills.map((f, i) => i < nq ? decideRow(f, vf[i]) : { mark: '', check: false }) };
     }
   }
   return { ok: false };
@@ -545,7 +567,7 @@ function warpRegion(rgba, w, h, H, u0, v0, u1, v1, s) {
 // (claro o bastante para a leitura não contar como marca).
 const VF_GRAY = 0.74;
 function cardShapes(nq, vf = []) {
-  const rows = rowsFor(nq), ch = cardHeight(rows), m = CARD.marker, shapes = [];
+  const lay = layoutCard(nq, vf), rows = rowsFor(lay.np), ch = cardHeight(rows), m = CARD.marker, shapes = [];
   const box = (x, y, w, h) => shapes.push({ t: 'box', x, y, w, h });
   const line = (x1, y1, x2, y2, gray) => shapes.push({ t: 'line', x1, y1, x2, y2, gray });
   const text = (x, y, s, size, bold, align, gray = 0) => shapes.push({ t: 'text', x, y, s, size, bold, align, gray });
@@ -557,13 +579,13 @@ function cardShapes(nq, vf = []) {
   line(19, 11.8, 145, 11.8, 0);
   line(6, 14.8, 144, 14.8, 0.6);
   CARD.colX.forEach((xs, col) => {
-    if (nq > col * rows) xs.forEach((u, o) => text(u, 19.9, LETTERS[o], 3.5, true, 'center'));
+    if (lay.np > col * rows) xs.forEach((u, o) => text(u, 19.9, LETTERS[o], 3.5, true, 'center'));
   });
   for (let q = 0; q < nq; q++) {
-    const [first, v] = bubbleCenter(q, 0, rows);
+    const [first, v] = bubbleCenter(q, 0, rows, lay);
     text(first - 5, v + 1.25, String(q + 1), 3.5, true, 'right');
     for (let o = 0; o < (vf[q] ? 2 : LETTERS.length); o++) {
-      const u = bubbleCenter(q, o, rows)[0];
+      const u = bubbleCenter(q, o, rows, lay)[0];
       shapes.push({ t: 'ring', x: u, y: v, r: CARD.r });
       if (vf[q]) text(u, v + 1.05, 'VF'[o], 2.9, true, 'center', VF_GRAY);
     }
@@ -572,7 +594,7 @@ function cardShapes(nq, vf = []) {
   return { shapes, ch };
 }
 
-const cardsPerPage = nq => Math.max(1, Math.floor(277 / (cardHeight(rowsFor(nq)) + 28)));
+const cardsPerPage = (nq, vf = []) => Math.max(1, Math.floor(277 / (cardHeight(rowsFor(layoutCard(nq, vf).np)) + 28)));
 
 // Um cartão num canvas, com margem branca de 7 mm até o centro dos quadrados.
 function paintCard(canvas, nq, s, vf) {
@@ -602,7 +624,7 @@ const WIDTHS = { V: 667, F: 611, A: 722, B: 722, C: 722, D: 722, E: 667, M: 833,
 // PDF vetorial: folha A4 com vários cartões (ou, com solo, só um cartão na página).
 function cardPdf(nq, solo, vf) {
   const { shapes, ch } = cardShapes(nq, vf), K = 72 / 25.4;
-  const pageW = solo ? CARD.W + 14 : 210, pageH = solo ? ch + 14 : 297, per = solo ? 1 : cardsPerPage(nq);
+  const pageW = solo ? CARD.W + 14 : 210, pageH = solo ? ch + 14 : 297, per = solo ? 1 : cardsPerPage(nq, vf);
   const out = [], n = v => +v.toFixed(3), X = u => n(u * K), Y = v => n((pageH - v) * K);
   const txt = (u, v, s, size, bold, gray = 0) =>
     out.push(`BT /${bold ? 'B' : 'R'} ${n(size * K)} Tf ${gray} g ${X(u)} ${Y(v)} Td (${s.replace(/[\\()]/g, '\\$&')}) Tj ET`);
@@ -860,7 +882,7 @@ function drawCard() {
   const x = view.getContext('2d');
   x.drawImage(current.card, 0, 0);
   const ring = (q, L, color, dash) => {
-    const [u, v] = bubbleCenter(q, markIndex(L), current.rows);
+    const [u, v] = bubbleCenter(q, markIndex(L), current.rows, layoutCard(gab.nq, gab.vf));
     x.beginPath(); x.arc((u + 5) * 6, (v + 5) * 6, 3.1 * 6, 0, 7);
     x.strokeStyle = color; x.lineWidth = 6; x.setLineDash(dash ? [9, 6] : []); x.stroke();
   };
@@ -1024,7 +1046,7 @@ window.importarCopiaB64 = b64 => { try { restaurarTexto(deBase64(b64)); } catch 
 // o cartão com o número de questões da prova aberta leva as linhas de verdadeiro ou falso dela
 const cardVf = n => n === gab.nq ? gab.vf : [];
 function renderCartao() {
-  const n = +$('cqN').value, por = cardsPerPage(n);
+  const n = +$('cqN').value, por = cardsPerPage(n, cardVf(n));
   paintCard($('cartaoView'), n, 6, cardVf(n));
   $('cqInfo').textContent = por + (por > 1 ? ' cartões' : ' cartão') + ' por folha A4. ' +
     (n > 12 ? 'No app, a prova precisa ter ' + n + ' questões.' : 'No app, a prova pode ter até 12 questões.');
@@ -1197,7 +1219,7 @@ function drawOverlay(r, zoom) {
   for (const q of nums()) {
     const m = r.answers[q].mark, right = gab.key[q];
     const ring = (letter, color, dash) => {
-      const [u, v] = bubbleCenter(q, markIndex(letter), r.rows), c = P(u, v), edge = P(u + 3.1, v);
+      const [u, v] = bubbleCenter(q, markIndex(letter), r.rows, layoutCard(gab.nq, gab.vf)), c = P(u, v), edge = P(u + 3.1, v);
       x.beginPath(); x.arc(c[0], c[1], Math.hypot(edge[0] - c[0], edge[1] - c[1]), 0, 2 * Math.PI);
       x.strokeStyle = color; x.setLineDash(dash ? [5, 4] : []); x.stroke(); x.setLineDash([]);
     };
